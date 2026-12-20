@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+step() {
+  local name="$1"
+  shift
+  local log
+  log="$(mktemp)"
+  if "$@" >"$log" 2>&1; then
+    echo "ok    $name"
+  else
+    echo "FAIL  $name"
+    tail -n 60 "$log"
+    rm -f "$log"
+    exit 1
+  fi
+  rm -f "$log"
+}
+
+expect_status() {
+  local want="$1"
+  shift
+  local got=0
+  "$@" >/dev/null 2>&1 || got=$?
+  [ "$got" -eq "$want" ]
+}
+
+tmuxspec_pins_same_tmux() {
+  local tmuxspec="$1"
+  local spec_commit ours quirks theirs
+  spec_commit="$(cat tools/reference/tmuxspec.commit)"
+  ours="$(sed -n 's/^commit=//p' tools/reference/tmux.pin)"
+  if ! quirks="$(git -C "$tmuxspec" show "$spec_commit:compat/quirks.json")"; then
+    echo "cannot read compat/quirks.json at commit $spec_commit in $tmuxspec"
+    return 1
+  fi
+  if ! theirs="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["pin"]["commit"])' <<<"$quirks")"; then
+    echo "compat/quirks.json at commit $spec_commit in $tmuxspec has no pin.commit"
+    return 1
+  fi
+  if [ "$ours" != "$theirs" ]; then
+    echo "tools/reference/tmux.pin names tmux commit $ours"
+    echo "tmuxspec at $spec_commit pins tmux commit $theirs"
+    return 1
+  fi
+}
+
+step "tmux pin" python3 tools/generate/tmux_pin.py --check
+tmuxspec="${MUX_TMUXSPEC:-}"
+if [ -z "$tmuxspec" ]; then
+  git_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [ -n "$git_dir" ] && [ -d "$(dirname -- "$(dirname -- "$git_dir")")/tmuxspec" ]; then
+    tmuxspec="$(dirname -- "$(dirname -- "$git_dir")")/tmuxspec"
+  fi
+fi
+if [ -n "$tmuxspec" ]; then
+  step "tmuxspec pins the same tmux" tmuxspec_pins_same_tmux "$tmuxspec"
+  step "tables" python3 tools/generate/tables.py --source "$tmuxspec" --check
+  step "quirks page" python3 tools/generate/quirks_page.py --source "$tmuxspec" --check
+else
+  echo "skip  tmuxspec pins the same tmux: no tmuxspec checkout, set MUX_TMUXSPEC"
+fi
+
+step "format" cargo fmt --check
+step "clippy" cargo clippy --all-targets --all-features -- -D warnings
+step "tests" cargo test
+
+scripts=(tools/compare tools/fuzz tools/gate tools/server-gates tools/reference/setup.sh)
+if [ -f tools/ffi-check ]; then
+  scripts+=(tools/ffi-check)
+fi
+if command -v shellcheck >/dev/null; then
+  step "shellcheck" shellcheck "${scripts[@]}"
+fi
+
+step "python compiles" python3 -m py_compile tools/sort-mismatches tools/check-find-fixes tools/upstream tools/reference/*.py tools/generate/*.py
+step "find checker rejects altered fixes" expect_status 1 tools/check-find-fixes conformance/testdata/find-rejected-fixes.json --differences-log conformance/testdata/find-rejected-fixes.jsonl
+record=conformance/differences.json
+parse_record=conformance/differences-parse.json
+data=tools/reference/testdata
+parse_data=conformance/testdata
+parse_driver=target/debug/parse-driver
+step "sorter: recorded fix" expect_status 0 tools/sort-mismatches "$data/recorded-fix.json" --record "$record"
+step "sorter: unrecorded difference" expect_status 1 tools/sort-mismatches "$data/unrecorded-diff.json" --record "$record"
+step "sorter: wrong library answer" expect_status 1 tools/sort-mismatches "$data/wrong-library-answer.json" --record "$record"
+step "sorter: parse recorded fix" expect_status 0 tools/sort-mismatches "$parse_data/parse-recorded-fix.json" --record "$record" --record "$parse_record" --differences-log "$parse_data/parse-recorded-fix.jsonl" --driver "$parse_driver"
+step "sorter: parse unrecorded quirk" expect_status 1 tools/sort-mismatches "$parse_data/parse-unrecorded-quirk.json" --record "$record" --record "$parse_record" --differences-log "$parse_data/parse-unrecorded-quirk.jsonl" --driver "$parse_driver"
+step "sorter: parse unlogged mismatch" expect_status 1 tools/sort-mismatches "$parse_data/parse-unlogged-mismatch.json" --record "$record" --record "$parse_record" --differences-log "$parse_data/parse-unlogged-mismatch.jsonl" --driver "$parse_driver"
+step "sorter: parse wrong library answer" expect_status 1 tools/sort-mismatches "$parse_data/parse-wrong-library-answer.json" --record "$record" --record "$parse_record" --differences-log "$parse_data/parse-wrong-library-answer.jsonl" --driver "$parse_driver"
+step "sorter: parse wrong rewrite answer" expect_status 1 tools/sort-mismatches "$parse_data/parse-wrong-rewrite-answer.json" --record "$record" --record "$parse_record" --differences-log "$parse_data/parse-wrong-rewrite-answer.jsonl" --driver "$parse_driver"
+
+server_sort_tmp="$(mktemp -d)"
+trap 'rm -rf "$server_sort_tmp"' EXIT
+cat >"$server_sort_tmp/logged.json" <<'EOF'
+{
+  "mode": "corpus",
+  "steps_compared": 2,
+  "mismatches": [
+    {
+      "index": 0,
+      "source": "known/known-spread-mixed.txt",
+      "phase": "dump",
+      "step_index": 1,
+      "dump_name": "windows",
+      "setup": {
+        "cwd": "/tmp/tmuxspec-srv-ok/work",
+        "home": "/tmp/tmuxspec-srv-ok/home",
+        "commands": [{"argv": ["new-session", "-d", "-s", "w", "cat", "-"]}],
+        "client_specs": []
+      },
+      "prefix": [
+        {"step_index": 0, "client": "-", "kind": "argv", "argv": ["split-window", "-h"]},
+        {"step_index": 1, "client": "-", "kind": "argv", "argv": ["select-layout", "-t", "w:0.0", "-E"]}
+      ],
+      "client": "-",
+      "argv": ["list-windows", "-a"],
+      "tmux": {"exit": 0, "stdout": {"text": "a\n", "hex": "610a"}, "stderr": {"text": "", "hex": ""}},
+      "model": {"ok": true, "lines": [{"text": "b", "hex": "62"}]}
+    }
+  ],
+  "server_gone": []
+}
+EOF
+cat >"$server_sort_tmp/unlogged.json" <<'EOF'
+{
+  "mode": "corpus",
+  "steps_compared": 2,
+  "mismatches": [
+    {
+      "index": 1,
+      "source": "known/known-spread-mixed.txt",
+      "phase": "dump",
+      "step_index": 1,
+      "dump_name": "windows",
+      "setup": {
+        "cwd": "/tmp/tmuxspec-srv-miss/work",
+        "home": "/tmp/tmuxspec-srv-miss/home",
+        "commands": [{"argv": ["new-session", "-d", "-s", "w", "cat", "-"]}],
+        "client_specs": []
+      },
+      "prefix": [
+        {"step_index": 0, "client": "-", "kind": "argv", "argv": ["split-window", "-h"]},
+        {"step_index": 1, "client": "-", "kind": "argv", "argv": ["select-layout", "-t", "w:0.0", "-E"]}
+      ],
+      "client": "-",
+      "argv": ["list-windows", "-a"],
+      "tmux": {"exit": 0, "stdout": {"text": "a\n", "hex": "610a"}, "stderr": {"text": "", "hex": ""}},
+      "model": {"ok": true, "lines": [{"text": "b", "hex": "62"}]}
+    }
+  ],
+  "server_gone": []
+}
+EOF
+cat >"$server_sort_tmp/logged.jsonl" <<'EOF'
+{"cwd":"2f746d702f746d7578737065632d7372762d6f6b2f776f726b","home":"2f746d702f746d7578737065632d7372762d6f6b2f686f6d65","request":"run - 73656c6563742d6c61796f7574 2d74 773a302e30 2d45","quirks":["layout.spread-squeezes-nested-split"]}
+EOF
+layout_record=conformance/differences-layout.json
+step "sorter: server logged fix" expect_status 0 tools/sort-mismatches "$server_sort_tmp/logged.json" --record "$record" --record "$layout_record" --differences-log "$server_sort_tmp/logged.jsonl"
+step "sorter: server unlogged mismatch" expect_status 1 tools/sort-mismatches "$server_sort_tmp/unlogged.json" --record "$record" --record "$layout_record" --differences-log "$server_sort_tmp/logged.jsonl"
+
+gone_report() {
+  local steps="$1"
+  cat <<EOF
+{
+  "mode": "random",
+  "steps_compared": 3,
+  "mismatches": [],
+  "server_gone": [
+    {
+      "index": 0,
+      "setup": {"shell": "/bin/sh", "editor": null, "cwd": "/tmp/tmuxspec-srv-gone/work", "home": "/tmp/tmuxspec-srv-gone/home", "commands": [], "client_specs": []},
+      "clients": [],
+      "phase": "step",
+      "step_index": 3,
+      "prefix": [
+        {"step_index": 0, "client": "-", "kind": "argv", "argv": ["new-session", "-d", "-x", "80", "-y", "24", "-s", "z", "cat", "-"]},
+        {"step_index": 1, "client": "-", "kind": "argv", "argv": ["new-pane", "-E", "-t", "%0"]},
+        $steps
+      ],
+      "tmux": {"exit": 1, "stdout": {"text": "", "hex": ""}, "stderr": {"text": "server exited unexpectedly\n", "hex": ""}}
+    }
+  ]
+}
+EOF
+}
+gone_report '{"step_index": 2, "client": "-", "kind": "argv", "argv": ["resize-pane", "-Z", "-t", "%1"]},
+        {"step_index": 3, "client": "-", "kind": "argv", "argv": ["new-pane", "-d", "-L", "-E", "-t", "%1"]}' >"$server_sort_tmp/gone-named.json"
+gone_report '{"step_index": 3, "client": "-", "kind": "argv", "argv": ["new-pane", "-d", "-L", "-E", "-t", "%1"]}' >"$server_sort_tmp/gone-unnamed.json"
+panes_record=conformance/differences-engine-panes.json
+server_driver=target/debug/server-driver
+step "sorter: server exit a fix names" expect_status 0 tools/sort-mismatches "$server_sort_tmp/gone-named.json" --record "$record" --record "$panes_record" --server-driver "$server_driver"
+step "sorter: server exit no fix names" expect_status 1 tools/sort-mismatches "$server_sort_tmp/gone-unnamed.json" --record "$record" --record "$panes_record" --server-driver "$server_driver"
+
+if [ -x tools/ffi-check ]; then
+  step "c bindings" tools/ffi-check
+fi
+
+documented=(
+  multiplexer-control
+  multiplexer-engine
+  multiplexer-ffi
+  multiplexer-format
+  multiplexer-input
+  multiplexer-lang
+  multiplexer-layout
+  multiplexer-modes
+  multiplexer-options
+  multiplexer-sim
+  multiplexer-state
+  multiplexer-text
+  multiplexer-view
+)
+docs_target=x86_64-unknown-linux-gnu
+docs_targets="$(rustup +nightly target list --installed 2>/dev/null || true)"
+if cargo +nightly docs-rs --version >/dev/null 2>&1 &&
+  grep -qx "$docs_target" <<<"$docs_targets"; then
+  for crate in "${documented[@]}"; do
+    step "docs $crate" env RUSTDOCFLAGS=-Dwarnings cargo +nightly docs-rs -p "$crate"
+  done
+fi
+
+echo "gate ok"

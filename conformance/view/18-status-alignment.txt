@@ -1,0 +1,2 @@
+size: 40 10
+set-option status-format[0] '#[align=left,fg=red,bold]LEFT#[default]#[align=centre,fg=blue]MID#[default]#[align=right,fg=yellow]RIGHT#[default]#[align=absolute-centre,fg=white,bg=magenta]ABS'

@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "options.failed-string-local",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["set-option", "-t", "$0", "status-left-style", "notastyle"],
+        ["show-options", "-t", "$0", "status-left-style"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "status-left-style default\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "options_from_string (options.c:1304-1315) writes the local option before running options_from_string_check (including checkshell at tmux.c:98 for default-shell) and then restores the old string locally, leaving a new local override on a child tree; the library validates before mutating so a failed set leaves inheritance untouched"
+    },
+    {
+      "id": "options.failed-array-prefix",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["set-option", "-p", "-t", "%0", "pane-colours", "green"],
+        ["set-option", "-p", "-t", "%0", "pane-colours", "red,bogus,cyan"],
+        ["show-options", "-p", "-t", "%0", "pane-colours"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "pane-colours[0] red\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "pane-colours[0] green"
+        ]
+      },
+      "why": "A rejected array assignment validates every item before committing so the previous array stays intact"
+    },
+    {
+      "id": "options.malformed-key-uninit",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["set-option", "-s", "user-keys[]", "a"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "ambiguous option: user-keys[]\n"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "invalid option: user-keys[]"
+      },
+      "why": "A malformed array key reports invalid option deterministically instead of branching on an uninitialised flag"
+    },
+    {
+      "id": "options.unset-panes-exit",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["set-option", "-gwU", "-t", "@999", "@ping"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly\n"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "no such window: @999"
+      },
+      "why": "set-option -U on a window scope with no resolved window returns tmux's missing window error instead of ending the server"
+    },
+    {
+      "id": "options.user1000-truncated",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["set-option", "-g", "prefix", "User1000"],
+        ["show-options", "-g", "prefix"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "prefix User100\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "prefix User1000"
+        ]
+      },
+      "why": "Key User1000 is printed in full instead of being truncated to User100 in a fixed 8-byte buffer"
+    }
+  ]
+}

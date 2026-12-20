@@ -1,0 +1,6 @@
+size: 80 24
+bind: -T root a root_a
+bind: -T root b root_b
+key: a
+key: x
+key: b

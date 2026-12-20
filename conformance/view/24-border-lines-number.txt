@@ -1,0 +1,7 @@
+size: 50 14
+set-window-option pane-border-lines number
+set-window-option pane-border-indicators both
+split-window -v
+select-pane -t 0
+split-window -h
+select-pane -t 1

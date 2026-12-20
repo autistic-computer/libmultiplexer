@@ -1,0 +1,10 @@
+size: 80 24
+client: B
+setup: set-option -s prefix-timeout 700
+bind: -T prefix k prefix_k
+bind: -T root k root_k
+key: A C-b
+wait: 450
+key: B C-b
+wait: 450
+key: A k

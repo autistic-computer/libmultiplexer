@@ -1,0 +1,21 @@
+size: 80 24
+engine-only: true
+check-geom: true
+setup: set-option -g mouse on
+setup: split-window -h
+setup: select-pane -t 0
+setup: split-window -v
+setup: select-pane -t 2
+setup: split-window -v
+bind-cmd: -T root MouseDrag1Border resize-pane -M
+mouse: down 1 40 11
+mouse: drag 1 44 14
+mouse: up 1 44 14
+cmd: select-pane -t %0
+cmd: set-option -gFa @hits "p0|#{pane_width}x#{pane_height},"
+cmd: select-pane -t %1
+cmd: set-option -gFa @hits "p1|#{pane_width}x#{pane_height},"
+cmd: select-pane -t %2
+cmd: set-option -gFa @hits "p2|#{pane_width}x#{pane_height},"
+cmd: select-pane -t %3
+cmd: set-option -gFa @hits "p3|#{pane_width}x#{pane_height},"

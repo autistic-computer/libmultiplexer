@@ -1,0 +1,15 @@
+new-session -d -s sw -n main -x 80 -y 24 cat -
+model-only: host-next-pane-exits 7
+split-window -W -t sw:0.0 sh -c 'exit 7'
+list-panes -t sw:0 -F '#{pane_id}'
+model-only: host-next-pane-exits 0
+split-window -P -F '#{pane_id}' -W -t sw:0.0 sh -c 'exit 0'
+list-panes -t sw:0 -F '#{pane_id}'
+model-only: host-next-pane-exits 3
+new-pane -W -t sw:0.0 sh -c 'exit 3'
+list-panes -t sw:0 -F '#{pane_id}'
+split-window -I -t sw:0.0
+display-message -I -t sw:0.1
+display-message -I -t sw:0.0
+new-pane -I -t sw:0.0
+list-panes -t sw:0 -F '#{pane_id}'

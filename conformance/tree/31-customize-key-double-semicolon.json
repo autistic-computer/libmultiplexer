@@ -1,0 +1,20 @@
+{
+  "chooser": "customize",
+  "engine_only": true,
+  "flags": ["-f", "#{==:#{key},F1}"],
+  "files": {
+    "b6.conf": "bind-key -T prefix F1 {\n  display-message one\n  display-message two\n}\n"
+  },
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"],
+    ["source-file", "{FILES_DIR}/b6.conf"]
+  ],
+  "actions": [
+    {"kind": "key", "key": "G"},
+    {"kind": "key", "key": "Up"},
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

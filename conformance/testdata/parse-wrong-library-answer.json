@@ -1,0 +1,29 @@
+{
+  "mode": "random",
+  "tmux_only": false,
+  "compared": 10,
+  "matched": 9,
+  "mismatched": 1,
+  "server_gone": [],
+  "mismatches": [
+    {
+      "index": 4,
+      "kind": "string",
+      "category": "escapes",
+      "input": {
+        "text": "display-message \"\\U00110000\"",
+        "hex": "646973706c61792d6d65737361676520225c55303031313030303022"
+      },
+      "tmux": {
+        "ok": true,
+        "commands": "display-message \ufffd\ufffd\ufffd\ufffd",
+        "hex": "646973706c61792d6d65737361676520f4908080"
+      },
+      "model": {
+        "ok": false,
+        "error": "syntax error",
+        "hex": "73796e746178206572726f72"
+      }
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+== init
+DEADLINE none
+== startup_config
+REPLY cmd=0 kind=ok lines=0
+== spine_topology
+REQ id=0 start_pane pane=%0 size=80x24 mode=direct shell=/bin/sh dir=- args=[cat,-] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,0,TMUX_PANE=%0]
+REPLY cmd=1 kind=ok lines=0
+REQ id=1 start_pane pane=%1 size=80x24 mode=direct shell=/bin/sh dir=- args=[cat,-] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,1,TMUX_PANE=%1]
+REPLY cmd=2 kind=ok lines=0
+REQ id=2 start_pane pane=%2 size=80x24 mode=direct shell=/bin/sh dir=- args=[cat,-] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,0,TMUX_PANE=%2]
+REPLY cmd=3 kind=ok lines=0
+REPLY cmd=4 kind=ok lines=0
+REQ id=3 start_pane pane=%3 size=80x11 mode=login shell=/bin/sh dir=/ args=[] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,0,TMUX_PANE=%3]
+REQ id=4 resize_pane pane=%2 size=80x12
+REPLY cmd=5 kind=ok lines=0
+REPLY cmd=6 kind=ok lines=2
+  LINE @0
+  LINE @2
+REPLY cmd=7 kind=ok lines=2
+  LINE @1
+  LINE @2
+REPLY cmd=8 kind=ok lines=2
+  LINE %2 80x12 0,0
+  LINE %3 80x11 0,13
+REQ id=5 close_pane pane=%2
+REQ id=6 close_pane pane=%3
+REPLY cmd=9 kind=ok lines=0
+== clients
+REPLY cmd=- kind=client_connected client=0
+REQ id=7 resize_pane pane=%0 size=80x23
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=client_connected client=1
+REQ id=8 resize_pane pane=%0 size=100x29
+REQ id=9 client_bytes client=1 kind=control data=%layout-change @0 ca7d,100x29,0,0,0 ca7d,100x29,0,0,0 *
+REPLY cmd=- kind=ok lines=0
+== command_text
+REQ id=10 client_bytes client=1 kind=control data=%begin 0 11 1
+REQ id=11 client_bytes client=1 kind=control data=%end 0 11 1
+REQ id=12 client_bytes client=1 kind=control data=%begin 0 12 1
+REQ id=13 client_bytes client=1 kind=control data=%end 0 12 1
+REQ id=14 client_bytes client=1 kind=control data=%begin 0 13 1
+REQ id=15 client_bytes client=1 kind=control data=%end 0 13 1
+REPLY cmd=10 kind=ok lines=0
+REPLY cmd=11 kind=ok lines=0
+REPLY cmd=12 kind=ok lines=1
+  LINE text:w:from-text
+== pane_start_refused
+REQ id=16 start_pane pane=%4 size=100x14 mode=login shell=/bin/sh dir=/work args=[] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,0,TMUX_PANE=%4]
+REPLY cmd=13 kind=error msg=create pane failed: spawn refused
+== file_read
+REQ id=17 glob_paths pattern=/etc/mux.conf
+REQ id=18 read_file path=/etc/mux.conf
+REPLY cmd=14 kind=ok lines=0
+REPLY cmd=14 kind=ok lines=0
+REPLY cmd=14 kind=ok lines=0
+== job
+REQ id=19 run_job cmd=echo hi dir=/work env=4 stderr=discard out=on_exit
+REPLY cmd=15 kind=ok lines=1
+  LINE job-hi
+== keys
+REQ id=20 client_bytes client=1 kind=control data=%window-renamed @0 keyed
+REPLY cmd=- kind=ok lines=0
+REQ id=21 write_pane pane=%0 data=a
+REPLY cmd=- kind=ok lines=0
+== deadline
+DEADLINE 380
+REQ id=22 run_job cmd=echo later dir=/ env=4 stderr=discard out=on_exit
+REPLY cmd=16 kind=ok lines=1
+  LINE delayed-ok
+DEADLINE 15150
+== split_read_format_exit
+REQ id=23 start_pane pane=%5 size=100x14 mode=login shell=/bin/sh dir=/ args=[] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,0,TMUX_PANE=%5]
+REQ id=24 resize_pane pane=%0 size=100x14
+REQ id=25 client_bytes client=1 kind=control data=%layout-change @0 2095,100x29,0,0[100x14,0,0,0,100x14,0,15,5] 2095,100x29,0,0[100x14,0,0,0,100x14,0,15,5] *
+REPLY cmd=17 kind=ok lines=0
+READ sessions=[1,0]
+READ windows=[0,1]
+READ panes=[0,1,5]
+READ clients=[0,1]
+READ client id=0 session=0 window=0 idx=0
+READ client id=1 session=0 window=0 idx=0
+READ window id=0 size=100x29 active=%0 count=2
+  PANE id=%0 win=@0 idx=0 rect=0,0 100x14 pid=1000 flags=35
+  PANE id=%5 win=@0 idx=1 rect=0,15 100x14 pid=1004 flags=3
+EXPAND w|keyed|from-text|loaded|%0|100x14
+REQ id=26 resize_pane pane=%0 size=100x29
+REQ id=27 client_bytes client=1 kind=control data=%layout-change @0 ca7d,100x29,0,0,0 ca7d,100x29,0,0,0 *
+REPLY cmd=- kind=ok lines=0
+EXPAND |dead=|code=|hook=%5:
+== view_mouse_events
+REPLY cmd=18 kind=ok lines=0
+REPLY cmd=19 kind=ok lines=0
+REQ id=28 start_pane pane=%6 size=100x29 mode=login shell=/bin/sh dir=- args=[] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,0,TMUX_PANE=%6]
+REQ id=29 client_bytes client=1 kind=control data=%window-add @3
+REPLY cmd=20 kind=ok lines=0
+REQ id=30 start_pane pane=%7 size=100x14 mode=login shell=/bin/sh dir=/ args=[] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,0,TMUX_PANE=%7]
+REQ id=31 resize_pane pane=%0 size=100x14
+REQ id=32 client_bytes client=1 kind=control data=%layout-change @0 2096,100x29,0,0[100x14,0,0,0,100x14,0,15,7] 2096,100x29,0,0[100x14,0,0,0,100x14,0,15,7] *
+REPLY cmd=21 kind=ok lines=0
+VIEW before client=0 size=100x30 win=@0 idx=0 active=%0 panes=2 runs=30 status=1
+  VIEW_PANE id=%0 rect=0,0 100x14 active=1
+  VIEW_PANE id=%7 rect=0,15 100x14 active=0
+  VIEW_STATUS text=W0 W1            ranges=[4:0@0..2,4:1@3..5]
+REQ id=33 client_bytes client=1 kind=control data=%window-pane-changed @0 %7
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+VIEW after_pane_click client=0 size=100x30 win=@0 idx=0 active=%7 panes=2 runs=30 status=1
+  VIEW_PANE id=%0 rect=0,0 100x14 active=0
+  VIEW_PANE id=%7 rect=0,15 100x14 active=1
+  VIEW_STATUS text=W0 W1            ranges=[4:0@0..2,4:1@3..5]
+REQ id=34 client_bytes client=1 kind=control data=%session-window-changed $0 @3
+REQ id=35 client_bytes client=1 kind=control data=%client-session-changed term0 $0 w
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+VIEW after_status_click client=0 size=100x30 win=@3 idx=1 active=%6 panes=1 runs=29 status=1
+  VIEW_PANE id=%6 rect=0,0 100x29 active=1
+  VIEW_STATUS text=W0 W1            ranges=[4:0@0..2,4:1@3..5]
+REPLY cmd=22 kind=ok lines=0
+REPLY cmd=23 kind=ok lines=0
+REPLY cmd=24 kind=ok lines=0
+REPLY cmd=25 kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REQ id=36 redraw_client client=0 scope=1
+REQ id=37 query_terminal_colours client=0
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REQ id=38 set_clipboard client=0 data=osc52-clip
+REQ id=39 client_bytes client=1 kind=control data=%paste-buffer-changed buffer0
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+EXPAND box.local|tester|/tmp/mux.sock|4321|dark|ok|dark|done|set
+== content_requests
+REQ id=40 capture_pane pane=%6 src=3 scr=1
+REPLY cmd=26 kind=ok_raw data=line1\nline2\n
+REQ id=41 clear_pane_history pane=%6 mode=1
+REQ id=42 redraw_client client=0 scope=1
+REQ id=43 redraw_client client=1 scope=1
+REPLY cmd=27 kind=ok lines=0
+REQ id=44 trim_pane_history pane=%6
+REPLY cmd=28 kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+NEED_FACTS count=2
+EXPAND A|red|8,16|512|3
+REPLY cmd=29 kind=ok lines=0
+VIEW_NEED_FACTS count=1
+REQ id=45 run_job cmd=echo stream dir=- env=0 stderr=discard out=stream
+REPLY cmd=- kind=ok lines=0
+REQ id=46 redraw_client client=0 scope=2
+REPLY cmd=30 kind=ok lines=0
+REQ id=47 cancel_job target=45
+REQ id=48 run_job cmd=echo stream dir=- env=0 stderr=discard out=stream
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=31 kind=ok lines=0
+== popup
+REQ id=49 redraw_client client=0 scope=1
+REQ id=50 open_popup client=0 size=38x8 mode=2 args=1
+VIEW popup_open client=0 size=100x30 win=@3 idx=1 active=%6 panes=1 runs=29 status=1
+  VIEW_PANE id=%6 rect=0,0 100x29 active=1
+  VIEW_STATUS text=W0 W1            ranges=[4:0@0..2,4:1@3..5]
+  VIEW_POPUP rect=5,5 40x10 border=1 spans=2 title=Pop w
+REQ id=51 write_popup client=0 data=x
+REPLY cmd=- kind=ok lines=0
+REPLY cmd=- kind=ok lines=0
+REQ id=52 write_popup client=0 data=\x1b[M ""
+REPLY cmd=- kind=ok lines=0
+REQ id=53 close_popup client=0
+REQ id=54 redraw_client client=0 scope=1
+REPLY cmd=32 kind=ok lines=0
+VIEW popup_closed client=0 size=100x30 win=@3 idx=1 active=%6 panes=1 runs=29 status=1
+  VIEW_PANE id=%6 rect=0,0 100x29 active=1
+  VIEW_STATUS text=W0 W1            ranges=[4:0@0..2,4:1@3..5]
+== floating_offscreen
+REQ id=55 start_pane pane=%8 size=14x4 mode=login shell=/bin/sh dir=/ args=[] env=[COLORTERM=truecolor,MUX_BOOT=yes,PATH=/usr/bin:/bin,SHELL=/bin/sh,TERM=tmux-256color,TERM_PROGRAM=tmux,TERM_PROGRAM_VERSION=3.8a,TMUX=/tmp/mux.sock,4321,0,TMUX_PANE=%8]
+REQ id=56 client_bytes client=1 kind=control data=%layout-change @3 ca83,100x29,0,0,6 ca83,100x29,0,0,6 *
+REPLY cmd=33 kind=ok lines=0
+VIEW floating_offscreen client=0 size=100x30 win=@3 idx=1 active=%6 panes=2 runs=37 status=1
+  VIEW_PANE id=%6 rect=0,0 100x29 active=1
+  VIEW_PANE id=%8 rect=-2,-1 14x4 active=0
+  VIEW_STATUS text=W0 W1            ranges=[4:0@0..2,4:1@3..5]
+== access_list_and_peer
+REQ id=57 lookup_account mode=1 name=alice
+REPLY cmd=34 kind=ok lines=0
+REQ id=58 lookup_account_names count=2 (1:1000) (1:2000)
+REPLY cmd=35 kind=ok lines=2
+  LINE tester (U,W)
+  LINE alice (U,R)
+REPLY cmd=- kind=error msg=access not allowed
+REQ id=59 resize_pane pane=%6 size=80x23
+REQ id=60 client_bytes client=1 kind=control data=%layout-change @3 ae63,80x23,0,0,6 ae63,80x23,0,0,6 *
+REPLY cmd=- kind=client_connected client=2
+REQ id=61 client_bytes client=1 kind=control data=%client-detached alice0
+REQ id=62 resize_pane pane=%6 size=100x29
+REQ id=63 client_bytes client=1 kind=control data=%layout-change @3 ca83,100x29,0,0,6 ca83,100x29,0,0,6 *
+REPLY cmd=- kind=ok lines=0

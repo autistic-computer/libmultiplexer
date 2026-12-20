@@ -1,0 +1,4 @@
+size: 60 16
+engine-only: true
+bind-key -n F1 display-popup -x 6 -y 12 -w 28 -h 7 -b double -s fg=yellow,bg=black -S fg=green,bg=red -T " Styled " "sleep 60"
+key: F1

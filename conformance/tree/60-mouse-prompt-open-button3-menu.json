@@ -1,0 +1,19 @@
+{
+  "chooser": "tree-windows",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-s", "escape-time", "10"],
+    ["set-option", "-g", "mouse", "on"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w1", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w2", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "key", "key": "f"},
+    {"kind": "key", "key": "w"},
+    {"kind": "mouse", "action": "down", "button": 3, "x": 10, "y": 2},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Escape"},
+    {"kind": "prompt_cancel"},
+    {"kind": "key", "key": "q"}
+  ]
+}

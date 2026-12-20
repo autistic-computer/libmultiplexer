@@ -1,0 +1,20 @@
+[package]
+name = "multiplexer-driver-options"
+description = "Conformance driver for tmuxspec's options harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "options-driver"
+path = "src/main.rs"
+
+[dependencies]
+multiplexer-lang = { path = "../../crates/multiplexer-lang" }
+multiplexer-options = { path = "../../crates/multiplexer-options" }
+
+[lints]
+workspace = true

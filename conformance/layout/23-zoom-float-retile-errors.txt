@@ -1,0 +1,17 @@
+size 80 24
+split-window -h -t %0
+new-pane -d -t %0 -x 24 -y 8 -X 5 -Y 2
+new-pane -Ad -t %0 -x 24 -y 8 -X 25 -Y 6
+resize-pane -Z -t %0
+move-pane -t %3 -P invalid
+resize-pane -t %3 -x 99999
+move-pane -t %2 -X 10 -Y 4
+resize-pane -Z -t %0
+join-pane -h -s %3 -t %0
+resize-pane -Z -t %0
+break-pane -W -s %1
+resize-pane -Z -t %0
+join-pane -v -s %2 -t %2
+select-layout '{"V":2,"L":{"t":"v","w":24,"h":8,"x":5,"y":2,"c":[{"t":"p","w":24,"h":8,"x":5,"y":2,"i":0,"z":1,"a":true},{"t":"p","w":22,"h":6,"x":20,"y":5,"i":1,"z":0},{"t":"p","w":20,"h":6,"x":30,"y":8,"i":2,"z":2},{"t":"p","w":18,"h":5,"x":40,"y":10,"i":3,"z":3}]}}'
+resize-pane -Z -t %0
+resize-pane -Z -t %0

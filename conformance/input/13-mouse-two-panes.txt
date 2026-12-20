@@ -1,0 +1,10 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: split-window -h
+setup: select-pane -t 0
+bind: -T root MouseDown1Pane down1_pane
+bind: -T root MouseUp1Pane up1_pane
+mouse: down 1 5 4
+mouse: up 1 5 4
+mouse: down 1 50 10
+mouse: up 1 50 10

@@ -1,0 +1,219 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "env.setenv-g-at-writes-and-fails",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "sleep", "300"],
+        ["set-environment", "-g", "-t", "@", "X", "1", ";", "show-environment", "-g", "X"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "X=1\n",
+        "stderr": "no current client\n"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "no current client"
+      },
+      "why": "set-environment -g -t @ without a current client fails target resolution, so the library returns no current client and writes nothing instead of modifying the global environment"
+    },
+    {
+      "id": "limit.buffers.name-bytes",
+      "decision": "fix",
+      "commands": [
+        ["set-buffer", "-b", "<4097 'a' bytes>", "x"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for paste buffer name bytes (max 4096)"
+      },
+      "why": "Library caps paste buffer names at 4,096 cleaned bytes; tmux has no buffer name length cap in paste.c (paste_set) or tmux.c (clean_name), read from source"
+    },
+    {
+      "id": "limit.buffers.count",
+      "decision": "fix",
+      "commands": [
+        ["set-buffer", "-b", "b0", "x"],
+        ["...repeat set-buffer -b b1..b4095 x (4096 named buffers total)..."],
+        ["set-buffer", "-b", "b4096", "x"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for paste buffers (max 4096)"
+      },
+      "why": "Library caps total paste buffers at 4,096; tmux has no limit on named paste buffers in paste.c (paste_set), read from source"
+    },
+    {
+      "id": "limit.buffers.buffer-bytes",
+      "decision": "fix",
+      "commands": [
+        ["load-buffer", "-b", "b0", "<file: 16777217 bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for paste buffer bytes (max 16777216)"
+      },
+      "why": "Library caps one paste buffer at 16 MiB (16,777,216 bytes); tmux has no per-buffer size limit in cmd-load-buffer.c (cmd_load_buffer_done) or paste.c (paste_set), read from source"
+    },
+    {
+      "id": "limit.buffers.total-bytes",
+      "decision": "fix",
+      "commands": [
+        ["load-buffer", "-b", "b0", "<file: 16777216 bytes>"],
+        ["load-buffer", "-b", "b1", "<file: 16777216 bytes>"],
+        ["load-buffer", "-b", "b2", "<file: 16777216 bytes>"],
+        ["load-buffer", "-b", "b3", "<file: 16777216 bytes>"],
+        ["set-buffer", "-b", "b4", "x"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for total paste buffer bytes (max 67108864)"
+      },
+      "why": "Library caps all paste buffers together at 64 MiB (67,108,864 bytes); tmux tracks no total byte cap across buffers in paste.c (paste_set), read from source"
+    },
+    {
+      "id": "limit.buffers.paste-output-bytes",
+      "decision": "fix",
+      "commands": [
+        ["load-buffer", "-b", "b0", "<file: 65536 LF bytes followed by 'x' (65537 bytes)>"],
+        ["paste-buffer", "-d", "-b", "b0", "-s", "<1024 's' bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for paste output bytes (max 67108864)"
+      },
+      "why": "Library caps one paste-buffer reply at 64 MiB (67,108,864 bytes) before allocating or deleting for -d; tmux writes each expanded separator to wp->event with no byte limit in cmd-paste-buffer.c (cmd_paste_buffer_exec), read from source"
+    },
+    {
+      "id": "limit.env.sessions",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "sleep", "300"],
+        ["...repeat new-session for s1..s1024 (1025 sessions $0..$1024)..."],
+        ["set-environment", "-t", "$0", "A", "1"],
+        ["...repeat set-environment -t $1..$1023 A 1 (1024 session environments)..."],
+        ["set-environment", "-t", "$1024", "A", "1"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for environment sessions (max 1024)"
+      },
+      "why": "Library caps session environments at 1,024 sessions; tmux has no session count limit in session.c (session_create) or environ.c, read from source"
+    },
+    {
+      "id": "limit.env.variables",
+      "decision": "fix",
+      "commands": [
+        ["set-environment", "-g", "V0", "1"],
+        ["...repeat set-environment -g V1..V4095 1 (4096 variables total)..."],
+        ["set-environment", "-g", "V4096", "1"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for environment variables (max 4096)"
+      },
+      "why": "Library caps each environment at 4,096 variables; tmux inserts into an unbounded RB-tree in environ.c (environ_set), read from source"
+    },
+    {
+      "id": "limit.env.name-bytes",
+      "decision": "fix",
+      "commands": [
+        ["set-environment", "-g", "<4097 'A' bytes>", "1"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for environment name bytes (max 4096)"
+      },
+      "why": "Library caps environment variable names at 4,096 bytes; tmux has no variable name length limit in cmd-set-environment.c or environ.c (environ_set), read from source"
+    },
+    {
+      "id": "limit.env.value-bytes",
+      "decision": "fix",
+      "commands": [
+        ["set-environment", "-g", "X", "<131073 'a' bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for environment value bytes (max 131072)"
+      },
+      "why": "Library caps environment variable values at 131,072 bytes; tmux has no value byte limit in environ.c (environ_set, reachable via source-file in cmd-source-file.c bypassing the 16,384-byte CLI imsg cap in client.c), read from source"
+    },
+    {
+      "id": "limit.env.total-bytes",
+      "decision": "fix",
+      "commands": [
+        ["set-environment", "-g", "V00", "<131069 'a' bytes>"],
+        ["...repeat set-environment -g V01..V15 <131069 'a' bytes> (16 variables, 2097152 bytes total)..."],
+        ["set-environment", "-g", "Z", ""]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for environment total bytes (max 2097152)"
+      },
+      "why": "Library caps total name and value bytes in one environment at 2 MiB (2,097,152 bytes); tmux tracks no total byte cap per environment in environ.c (environ_set), read from source"
+    }
+  ]
+}

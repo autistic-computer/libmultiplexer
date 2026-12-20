@@ -1,0 +1,5 @@
+kind prompt
+mode emacs
+type command
+initial x main-v
+keys Tab Space d e f Tab Space l s Tab Space s t a t u s - k Tab t i Tab Enter

@@ -1,0 +1,37 @@
+[package]
+name = "multiplexer-ffi"
+version.workspace = true
+description = "C bindings for libmultiplexer"
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+rustdoc-args = [
+    "--generate-link-to-definition",
+    "--generate-macro-expansion",
+    "--extern-html-root-url=core=https://doc.rust-lang.org",
+    "--extern-html-root-url=alloc=https://doc.rust-lang.org",
+    "--extern-html-root-url=std=https://doc.rust-lang.org",
+]
+
+[lib]
+name = "multiplexer_ffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+multiplexer-engine.workspace = true
+multiplexer-lang.workspace = true
+multiplexer-layout.workspace = true
+multiplexer-modes.workspace = true
+multiplexer-state.workspace = true
+
+[dev-dependencies]
+stats_alloc.workspace = true
+
+[lints]
+workspace = true

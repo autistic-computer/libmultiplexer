@@ -1,0 +1,16 @@
+{
+  "chooser": "customize",
+  "engine_only": true,
+  "flags": [
+    "-f",
+    "#{||:#{==:#{option_name},clear-on-attach},#{&&:#{==:#{option_name},codepoint-widths},#{==:#{option_value},on}}}"
+  ],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "key", "key": "Right"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

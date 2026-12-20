@@ -1,0 +1,9 @@
+size: 60 10
+set-option status-format[0] '#[align=left range=left]LL#[norange] #[range=session|$0]S0#[norange] #[list=on align=left]#[range=window|0]W0#[norange] #[range=window|1 list=focus]W1#[norange list=on]#[nolist] #[range=pane|%0]P0#[norange]#[align=right range=user|btn]BTN#[norange] #[range=right]RR#[norange]'
+expect-range: 0 0 2 left
+expect-range: 0 3 5 session|$0
+expect-range: 0 6 8 window|0
+expect-range: 0 9 11 window|1
+expect-range: 0 12 14 pane|%0
+expect-range: 0 54 57 user|btn
+expect-range: 0 58 60 right

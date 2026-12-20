@@ -1,0 +1,5 @@
+size: 60 18
+set-window-option window-size manual
+resize-window -x 34 -y 10
+split-window -h
+select-pane -t 0

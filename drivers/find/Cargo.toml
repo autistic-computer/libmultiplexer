@@ -1,0 +1,20 @@
+[package]
+name = "multiplexer-driver-find"
+description = "Conformance driver for tmuxspec's find harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "find-driver"
+path = "src/main.rs"
+
+[dependencies]
+multiplexer-state = { path = "../../crates/multiplexer-state" }
+multiplexer-text = { path = "../../crates/multiplexer-text" }
+
+[lints]
+workspace = true

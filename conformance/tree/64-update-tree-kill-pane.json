@@ -1,0 +1,13 @@
+{
+  "chooser": "tree-panes",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "status-interval", "0"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w1", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "command", "argv": ["kill-pane", "-t", "alpha:1.0"]},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

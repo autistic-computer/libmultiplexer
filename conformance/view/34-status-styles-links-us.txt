@@ -1,0 +1,6 @@
+size: 60 6
+set-option status-style 'fg=white,bg=black'
+set-window-option pane-border-style 'fg=green,us=#445566,overline'
+set-window-option pane-active-border-style 'fg=red,us=yellow,curly-underscore'
+set-option status-format[0] '#[us=red,underscore]A#[default,us=#112233,curly-underscore]B#[default,us=colour42,double-underscore]C#[default,dotted-underscore]D#[default,dashed-underscore]E#[default,overline]F#[default,hidden]G#[default,blink]H#[default,dim]I#[default,strikethrough]J#[default,link=https://example.com/a]LINK#[nolink] #[link=https://example.com/b]B2#[nolink] A️X'
+split-window -h

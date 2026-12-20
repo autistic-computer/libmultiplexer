@@ -1,0 +1,6 @@
+size: 80 24
+engine-only: true
+bind-cmd: -T root F1 run-shell -t %0 true
+key: F1
+wait: 200
+cmd: set-option -gFa @hits "after-empty|#{pane_in_mode}|#{pane_mode},"

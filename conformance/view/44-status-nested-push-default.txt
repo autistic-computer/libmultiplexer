@@ -1,0 +1,3 @@
+size: 50 6
+set-option status-style 'fg=white,bg=black'
+set-option status-format[0] '#[fg=red,bold]A#[push-default,fg=green,italics]B#[push-default,fg=blue,underscore]C#[default]D#[pop-default]#[default]E'

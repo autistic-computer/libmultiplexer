@@ -1,0 +1,5 @@
+new-session -d -s w -n main -x 80 -y 24 cat -
+tmux-only: run-shell 'prlimit --pid #{pid} --nproc=1:1'
+model-only: host-spawn-fails 666f726b206661696c65643a205265736f757263652074656d706f726172696c7920756e617661696c61626c65
+new-window -d -t w:1 cat -
+list-windows -t w -F '#{window_id}'

@@ -1,0 +1,11 @@
+size 80 24
+split-window -h -t %0
+split-window -v -t %1
+resize-pane -Z -t %0
+swap-pane -s %0 -t %1
+resize-pane -Z -t %0
+swap-pane -Z -s %0 -t %2
+swap-pane -Z -D -t %0
+swap-pane -Z -U -t %0
+swap-pane -d -Z -s %1 -t %2
+swap-pane -D -t %0

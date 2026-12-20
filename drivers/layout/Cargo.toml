@@ -1,0 +1,19 @@
+[package]
+name = "multiplexer-driver-layout"
+description = "Conformance driver for multiplexer-layout speaking the tmuxspec layout protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "layout-driver"
+path = "src/main.rs"
+
+[dependencies]
+multiplexer-layout = { path = "../../crates/multiplexer-layout" }
+
+[lints]
+workspace = true

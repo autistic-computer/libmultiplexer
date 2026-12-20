@@ -1,0 +1,7 @@
+size: 50 16
+set-window-option pane-border-status top
+set-window-option pane-border-format '#[fg=yellow]P#{pane_index}#[default]#[align=right][ok]'
+split-window -v
+select-pane -t 0
+split-window -h
+select-pane -t 2

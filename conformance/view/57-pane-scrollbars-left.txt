@@ -1,0 +1,6 @@
+size: 50 14
+set-window-option pane-scrollbars on
+set-window-option pane-scrollbars-position left
+set-window-option pane-scrollbars-style fg=cyan,bg=black,width=1,pad=1
+split-window -h
+respawn-pane -k -t %0 "printf '%30s' '' | tr ' ' '\\n'; sleep 300"

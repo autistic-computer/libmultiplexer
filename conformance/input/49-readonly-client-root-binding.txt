@@ -1,0 +1,6 @@
+size: 80 24
+engine-only: true
+client: B readonly
+bind: -n a root-a
+key: B a
+key: A a

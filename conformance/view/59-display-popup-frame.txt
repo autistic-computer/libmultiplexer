@@ -1,0 +1,7 @@
+size: 60 16
+engine-only: true
+set-window-option popup-style fg=white,bg=blue
+set-window-option popup-border-style fg=cyan,bg=blue
+set-window-option popup-border-lines rounded
+bind-key -n F1 display-popup -x 10 -y 11 -w 30 -h 8 -T " Popup #{session_name} " "sleep 60"
+key: F1

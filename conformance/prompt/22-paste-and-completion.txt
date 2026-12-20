@@ -1,0 +1,6 @@
+kind prompt
+mode emacs
+type command
+paste_hex 666f6f0a626172
+initial new-w
+keys Tab C-y C-w C-y C-y Enter

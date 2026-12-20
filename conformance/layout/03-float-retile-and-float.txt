@@ -1,0 +1,11 @@
+size 80 24
+split-window -h -t %0
+new-pane -t %0 -x 30 -y 10 -X 12 -Y 4
+join-pane -h -s %2 -t %0
+break-pane -W -s %2
+join-pane -v -s %2 -t %2
+break-pane -W -s %1 -x 28 -y 8 -X 20 -Y 6
+join-pane -h -b -s %1 -t %0
+break-pane -W -s %1
+join-pane -f -v -s %0 -t %2
+break-pane -W -d -s %0

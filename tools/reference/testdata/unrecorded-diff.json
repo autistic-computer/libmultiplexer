@@ -1,0 +1,144 @@
+{
+ "mode": "sequences",
+ "tmux_only": false,
+ "tmux": "tmux 3.8",
+ "tmux_commit": "7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53",
+ "repo_commit": "64c717fd01e06eddae5a8816529e8aa468d6ea1e",
+ "sequences": 1,
+ "steps_total": 6,
+ "steps_compared": 6,
+ "tmux_ok": 6,
+ "tmux_error": 0,
+ "mismatched": 1,
+ "outside_count": 0,
+ "server_gone_count": 0,
+ "mismatches": [
+  {
+   "index": 0,
+   "source": "link.txt",
+   "phase": "step",
+   "step_index": 5,
+   "prefix": [
+    {
+     "step_index": 0,
+     "client": "-",
+     "kind": "argv",
+     "argv": [
+      "new-session",
+      "-d",
+      "-s",
+      "w",
+      "-n",
+      "main",
+      "-x",
+      "80",
+      "-y",
+      "24",
+      "cat",
+      "-"
+     ]
+    },
+    {
+     "step_index": 1,
+     "client": "-",
+     "kind": "argv",
+     "argv": [
+      "new-session",
+      "-d",
+      "-s",
+      "b",
+      "cat",
+      "-"
+     ]
+    },
+    {
+     "step_index": 2,
+     "client": "-",
+     "kind": "argv",
+     "argv": [
+      "new-window",
+      "-d",
+      "-t",
+      "w:1",
+      "cat",
+      "-"
+     ]
+    },
+    {
+     "step_index": 3,
+     "client": "-",
+     "kind": "argv",
+     "argv": [
+      "link-window",
+      "-d",
+      "-s",
+      "w:1",
+      "-t",
+      "b:1"
+     ]
+    },
+    {
+     "step_index": 4,
+     "client": "-",
+     "kind": "argv",
+     "argv": [
+      "split-window",
+      "-d",
+      "-t",
+      "w:1"
+     ]
+    },
+    {
+     "step_index": 5,
+     "client": "-",
+     "kind": "argv",
+     "argv": [
+      "list-windows",
+      "-t",
+      "w",
+      "-F",
+      "#{window_id}"
+     ]
+    }
+   ],
+   "client": "-",
+   "kind": "argv",
+   "argv": [
+    "list-windows",
+    "-t",
+    "w",
+    "-F",
+    "#{window_id}"
+   ],
+   "argv_hex": [
+    "6c6973742d77696e646f7773",
+    "2d74",
+    "77",
+    "2d46",
+    "237b77696e646f775f69647d"
+   ],
+   "tmux": {
+    "exit": 0,
+    "stdout": {
+     "text": "@0\n@2\n",
+     "hex": "40300a40320a"
+    },
+    "stderr": {
+     "text": "",
+     "hex": ""
+    }
+   },
+   "model": {
+    "ok": true,
+    "lines": [
+     {
+      "text": "@0",
+      "hex": "4030"
+     }
+    ]
+   }
+  }
+ ],
+ "outside": [],
+ "server_gone": []
+}

@@ -1,0 +1,7 @@
+size: 60 18
+split-window -h
+split-window -v
+split-window -h
+split-window -v
+select-layout tiled
+select-pane -t 2

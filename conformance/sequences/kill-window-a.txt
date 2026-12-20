@@ -1,0 +1,5 @@
+new-session -d -s s0 -n w0 cat -
+link-window -d -s '$0:0' -t '$0:1'
+kill-window -a -t '$0:0'
+list-windows -a -F '#{session_name}:#{window_index}:#{window_id}'
+display-message -p '#{server_sessions}'

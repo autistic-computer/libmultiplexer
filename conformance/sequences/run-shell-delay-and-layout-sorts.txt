@@ -1,0 +1,20 @@
+new-session -d -s rl -n first -x 80 -y 24 cat -
+run-shell -d -1 'echo neg'
+run-shell -d inf 'echo inf'
+run-shell -d nan 'echo nan'
+run-shell -d 1e400 'echo big'
+run-shell -C
+new-window -d -t rl:1 -n second cat -
+display-message -p -t rl:0 '#{W/t:#{window_name},}'
+new-pane -t rl:0.0 -x 20 -y 6 cat -
+new-pane -t rl:0.0 -x 20 -y 6 cat -
+display-message -p -t rl:0 '#{P/z:#{pane_id},}'
+display-message -p -t rl:0 '#{P/zr:#{pane_id},}'
+select-layout -t rl:0 '{"V":2,"L":{"t":"h","w":80,"h":24,"x":0,"y":0,"c":[{"t":"p","w":80,"h":24,"x":0,"y":0,"i":0},{"t":"p","w":20,"h":6,"x":2,"y":1,"i":1,"z":1},{"t":"p","w":20,"h":6,"x":4,"y":2,"i":2,"z":0,"a":true}]}}'
+display-message -p -t rl:0 '#{P/z:#{pane_id}:#{pane_left}:#{pane_top},}'
+display-message -v -p -t rl:0 '#{e|+|f|2:1.5,2.25}'
+display-message -v -p -t rl:0 '#{e|bad:1,2}'
+display-message -v -p -t rl:0 '#{&&:1,0}'
+display-message -v -p -t rl:0 '#{R:ab,3}'
+display-message -v -p -t rl:0 '#{W:#{window_index}}'
+display-message -v -p -t rl:0 '#{P:#{pane_id}}'

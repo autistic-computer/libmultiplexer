@@ -1,0 +1,20 @@
+{
+  "chooser": "tree-windows",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "mouse", "on"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w1", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w2", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w3", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w4", "sleep 300"]
+  ],
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "key", "key": "Up"},
+    {"kind": "key", "key": ">"},
+    {"kind": "snapshot"},
+    {"kind": "mouse", "action": "down", "button": 1, "x": 74, "y": 16},
+    {"kind": "mouse", "action": "up", "button": 1, "x": 74, "y": 16}
+  ]
+}

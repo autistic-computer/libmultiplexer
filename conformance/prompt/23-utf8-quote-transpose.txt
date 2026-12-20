@@ -1,0 +1,6 @@
+kind prompt
+mode emacs
+type command
+word_separators /:
+initial a中😀b
+keys Left C-t C-v C-g Left BSpace C-a M-f / x : y C-w C-y Enter

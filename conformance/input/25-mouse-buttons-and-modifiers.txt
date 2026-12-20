@@ -1,0 +1,19 @@
+size: 80 24
+setup: set-option -g mouse on
+bind: -T root MouseDown2Pane down2
+bind: -T root MouseUp2Pane up2
+bind: -T root MouseDown3Pane down3
+bind: -T root MouseUp3Pane up3
+bind: -T root S-MouseDown1Pane shift_down1
+bind: -T root C-MouseDown1Pane ctrl_down1
+bind: -T root M-MouseDown1Pane meta_down1
+mouse: down 2 10 5
+mouse: up 2 10 5
+mouse: down 3 10 5
+mouse: up 3 10 5
+mouse: down 1 10 5 shift
+mouse: up 1 10 5 shift
+mouse: down 1 10 5 ctrl
+mouse: up 1 10 5 ctrl
+mouse: down 1 10 5 meta
+mouse: up 1 10 5 meta

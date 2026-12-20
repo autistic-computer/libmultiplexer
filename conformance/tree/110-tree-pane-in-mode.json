@@ -1,0 +1,16 @@
+{
+  "chooser": "tree-panes",
+  "flags": [
+    "-F",
+    "#{pane_in_mode} #{pane_mode}"
+  ],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["split-window", "-t", "alpha:0", "sleep 300"],
+    ["select-pane", "-t", "alpha:0.0"],
+    ["set-option", "-g", "status-interval", "0"]
+  ],
+  "actions": [
+    {"kind": "snapshot"}
+  ]
+}

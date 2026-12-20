@@ -1,0 +1,8 @@
+size: 50 14
+set-window-option window-size manual
+resize-window -x 30 -y 8
+set-window-option pane-border-status top
+set-window-option pane-border-indicators arrows
+set-window-option pane-border-lines heavy
+split-window -h
+select-pane -t 0

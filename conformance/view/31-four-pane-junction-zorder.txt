@@ -1,0 +1,14 @@
+size: 20 10
+set-option status off
+set-window-option pane-border-lines number
+split-window -v
+split-window -h
+select-pane -t 0
+split-window -h
+select-pane -t 1
+select-pane -t 1 -m
+expect-owner: 5 10 0
+expect-owner: 2 10 1
+expect-owner: 5 15 1
+expect-owner: 5 5 0
+expect-owner: 7 10 2

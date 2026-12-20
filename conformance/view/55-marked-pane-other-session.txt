@@ -1,0 +1,7 @@
+size: 50 14
+split-window -h
+select-pane -t %0 -m
+new-session -d -s s1
+link-window -s s0:0 -t s1:1
+select-window -t s1:1
+switch-client -t s1

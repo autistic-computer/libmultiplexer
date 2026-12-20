@@ -1,0 +1,14 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: set-window-option -g pane-scrollbars on
+bind: -T root MouseDown1Pane down1_pane
+bind: -T root MouseDown1ScrollbarSlider down1_sb_slider
+bind: -T root MouseDrag1ScrollbarSlider drag1_sb_slider
+bind: -T root MouseDragEnd1ScrollbarSlider dragend1_sb_slider
+bind: -T root MouseDragEnd1Pane dragend1_pane
+mouse: down 1 10 5
+mouse: up 1 10 5
+mouse: down 1 79 5
+mouse: drag 1 79 8
+mouse: drag 1 40 10
+mouse: up 1 40 10

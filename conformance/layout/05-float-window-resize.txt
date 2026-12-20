@@ -1,0 +1,12 @@
+size 80 24
+new-pane -t %0 -x 30 -y 10 -X 45 -Y 12
+new-pane -t %0 -B none -x 20 -y 8 -X 55 -Y 14
+resize-window -x 60 -y 20
+resize-window -x 40 -y 14
+resize-window -x 20 -y 8
+resize-window -x 10 -y 5
+resize-window -x 80 -y 24
+resize-window -L 15
+resize-window -U 6
+resize-window -R 20
+resize-window -D 4

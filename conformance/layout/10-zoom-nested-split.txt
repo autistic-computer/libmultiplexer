@@ -1,0 +1,10 @@
+size 80 24
+split-window -h -t %0
+split-window -v -t %1
+split-window -h -t %2
+resize-pane -Z -t %0
+resize-pane -Z -t %0
+resize-pane -Z -t %3
+resize-pane -Z -t %3
+resize-pane -Z -t %2
+resize-pane -Z -t %1

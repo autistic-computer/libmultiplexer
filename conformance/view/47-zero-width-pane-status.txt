@@ -1,0 +1,3 @@
+size: 2 6
+set-window-option pane-border-status top
+set-window-option pane-border-format 'NONEMPTY-STATUS'

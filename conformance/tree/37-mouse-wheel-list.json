@@ -1,0 +1,17 @@
+{
+  "chooser": "tree-windows",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "mouse", "on"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w1", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w2", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w3", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "mouse", "action": "wheel-down", "x": 5, "y": 2},
+    {"kind": "mouse", "action": "wheel-up", "x": 5, "y": 2},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

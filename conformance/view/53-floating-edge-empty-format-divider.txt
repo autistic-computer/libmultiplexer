@@ -1,0 +1,8 @@
+size: 60 16
+set-window-option pane-border-status top
+set-window-option pane-border-format ""
+split-window -h
+select-pane -t %0
+new-pane -X -2 -Y 3 -x 16 -y 6
+new-pane -X 24 -Y 5 -x 14 -y 5
+select-pane -t %0

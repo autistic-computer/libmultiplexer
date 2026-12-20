@@ -1,0 +1,7 @@
+kind prompt
+mode emacs
+type command
+flags key
+prompts A,B
+template %1/%2
+keys C-Left M-x

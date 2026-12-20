@@ -1,0 +1,20 @@
+{
+  "chooser": "tree-windows",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "keep", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-window", "-t", "alpha", "-n", "drop", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "keep", "-x", "80", "-y", "24", "sleep 300"],
+    ["select-window", "-t", "alpha:0"]
+  ],
+  "actions": [
+    {"kind": "key", "key": "f"},
+    {"kind": "prompt", "text": "#{==:#{window_name},keep}", "rebuild_filter": "#{==:#{window_name},keep}"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "c"},
+    {"kind": "rebuild_clear"},
+    {"kind": "key", "key": "f"},
+    {"kind": "prompt", "text": "#{==:#{session_name},nobody}", "rebuild_filter": "#{==:#{session_name},nobody}"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

@@ -1,0 +1,16 @@
+size 80 24
+split-window -h -t %0
+select-pane -t %1
+new-pane -O -t %1 -x 30 -y 10 -X 10 -Y 4
+select-pane -t %0
+last-pane
+rotate-window -D
+new-pane -O -t %0
+swap-pane -s %2 -t %0
+join-pane -s %2 -t %0
+break-pane -W -s %2
+move-pane -t %2 -P center
+resize-pane -t %2 -x 36 -y 12
+kill-pane -t %0
+kill-pane -t %2
+select-pane -t %1

@@ -1,0 +1,225 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "server.swap-pane-cross-window-resurrects-mark",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "cat", "-"],
+        ["new-window", "-d", "-t", "$0:1", "-n", "w1", "cat", "-"],
+        ["select-pane", "-m", "-t", "%0"],
+        ["swap-pane", "-s", "%1", "-t", "%0"],
+        ["display-message", "-p", "#{pane_marked_set}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "0\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "1"
+        ]
+      },
+      "why": "swap-pane across windows moves the mark with the marked pane so the mark stays valid instead of hiding and resurrecting on swap-back"
+    },
+    {
+      "id": "server.swap-pane-direction-error-unzooms",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "cat", "-"],
+        ["new-pane", "-t", "%0", "cat", "-"],
+        ["resize-pane", "-Z", "-t", "%1"],
+        ["swap-pane", "-D", "-t", "%1"],
+        ["display-message", "-p", "-t", "s0:0", "#{window_zoomed_flag}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "0\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "1"
+        ]
+      },
+      "why": "swap-pane -D and -U refuse floating panes before unzooming the window, so a rejected directional swap leaves zoom and pane geometry unchanged"
+    },
+    {
+      "id": "server.capture-pane-p-no-client",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "cat", "-"],
+        ["set-hook", "-g", "after-new-window", "capture-pane -p"],
+        ["new-window", "-t", "s0", "cat", "-"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "can't write to client"
+      },
+      "why": "cmd-capture-pane.c:443-446 dereferences cmdq_get_client(item) without checking for NULL when -p is used from a caller with no client, crashing the tmux server; the library returns \"can't write to client\""
+    },
+    {
+      "id": "server.pane-input-no-client",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "cat", "-"],
+        ["set-hook", "-g", "after-new-window", "split-window -I"],
+        ["new-window", "-t", "s0", "cat", "-"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "window.c:2548 dereferences cmdq_get_client(item) without checking for NULL for split-window -I, new-pane -I, and display-message -I from a caller with no client, crashing the tmux server; the library continues without reading input"
+    },
+    {
+      "id": "limit.panes.capture-bytes",
+      "decision": "fix",
+      "commands": [
+        ["capture-pane", "-p", "-t", "%0"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "<unbounded capture bytes>\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "captured pane too large (max 16777216 bytes)"
+      },
+      "why": "Library caps a single host pane capture answer at CAPTURE_BYTES_MAX (16,777,216 bytes) and returns an error reply; tmux grows the capture buffer without a fixed ceiling in cmd-capture-pane.c:254-412"
+    },
+    {
+      "id": "server.rotate-window-keeps-pane-sizes",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["split-window", "-d", "-h", "-t", "%0", "cat", "-"],
+        ["set-option", "-w", "-t", "s0:0", "pane-scrollbars", "on"],
+        ["set-option", "-p", "-t", "%1", "pane-scrollbars-style", "width=4"],
+        ["rotate-window", "-D", "-t", "s0:0"],
+        ["list-panes", "-t", "s0:0", "-F", "#{pane_id}:#{pane_left},#{pane_width}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "%1:0,39\n%0:41,35\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "%1:0,36",
+          "%0:41,38"
+        ]
+      },
+      "why": "cmd-rotate-window.c:63-78 and 88-103 copy each pane's position and size from the pane whose place it takes and do not fit the panes again, so a pane with its own pane-scrollbars-style reports the width the other pane's scrollbar left until the next layout change; the library takes each pane's own scrollbar from the cell it now fills"
+    },
+    {
+      "id": "server.zoomed-option-skips-hidden-panes",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["split-window", "-d", "-h", "-t", "%0", "cat", "-"],
+        ["resize-pane", "-Z", "-t", "%0"],
+        ["set-option", "-w", "-t", "s0:0", "pane-scrollbars", "on"],
+        ["list-panes", "-t", "s0:0", "-F", "#{pane_id}:#{pane_left},#{pane_width}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "%0:0,79\n%1:41,39\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "%0:0,79",
+          "%1:41,38"
+        ]
+      },
+      "why": "window_zoom (window.c:992) clears the layout cell of every pane but the zoomed one and layout_fix_panes (layout.c:429) skips a pane with no cell, so pane-scrollbars, pane-scrollbars-position, pane-scrollbars-style and pane-border-status set in a zoomed window leave the hidden panes at their old position and size until the window is unzoomed; the library applies the option to every pane at once"
+    },
+    {
+      "id": "server.split-zoom-skips-new-pane-fit",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["set-option", "-w", "-t", "s0:0", "pane-scrollbars", "on"],
+        ["split-window", "-d", "-h", "-Z", "-t", "%0", "cat", "-"],
+        ["list-panes", "-t", "s0:0", "-F", "#{pane_id}:#{pane_left},#{pane_width}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "%0:0,79\n%1:0,80\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "%0:0,79",
+          "%1:0,79"
+        ]
+      },
+      "why": "spawn_pane (spawn.c:356-357) assigns the cell of a pane made with -Z through layout_fix_panes with that pane skipped, so the pane keeps the whole window's size with no scrollbar taken off until the next fit; the library keeps the same unfitted size and takes the pane's scrollbar off it"
+    },
+    {
+      "id": "server.tiled-new-pane-on-zoomed-float-exit",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-x", "80", "-y", "24", "-s", "z", "cat", "-"],
+        ["new-pane", "-E", "-t", "%0"],
+        ["resize-pane", "-Z", "-t", "%1"],
+        ["new-pane", "-d", "-L", "-E", "-t", "%1"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly\n"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "can't split a floating pane"
+      },
+      "why": "layout_get_tiled_cell (layout.c:1649) asks whether the target floats by the cell it holds while the window is zoomed, which is the zoom cell or none, then unzooms and splits the floating cell, where layout_split_check_space ends the server; the library asks by the pane's own cell and refuses, for the zoomed float and for a float hidden behind the zoom, and the window stays zoomed"
+    },
+    {
+      "id": "server.split-window-failed-spawn-untouched",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "w", "-n", "main", "-x", "80", "-y", "24", "cat", "-"],
+        ["split-window", "-d", "-h", "-E", "-t", "%0"],
+        ["new-pane", "-Z", "-t", "%0", "cat", "-"],
+        ["list-panes", "-F", "#{pane_id}:#{pane_width}x#{pane_height}:#{window_zoomed_flag}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "%0:80x24:1\n%1:39x24:1\n",
+        "stderr": "",
+        "behavior": "With the process limit reached, new-pane fails with create pane failed: fork failed: Resource temporarily unavailable. The window is left zoomed."
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "%0:40x24:0",
+          "%1:39x24:0"
+        ]
+      },
+      "why": "cmd_split_window_exec (cmd-split-window.c:341) restores the zoom it pushed after the pane failed to start, so a window that was not zoomed ends zoomed with -Z, a zoomed window ends unzoomed without it, and a floating pane that was to be split keeps the smaller size; the library asks the host to start the pane before it changes the window, so a failed start leaves the zoom and every pane as they were"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "modes.copy-incremental-empty-argument",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0"],
+        ["copy-mode", "-t", "%0"],
+        ["send-keys", "-t", "%0", "-X", "search-forward-incremental", ""]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "reads out of bounds past the terminating NUL byte of the empty argument after prefix = *arg0++ in window_copy_cmd_search_forward_incremental (window-copy.c:3006, 3011, 3019) and window_copy_cmd_search_backward_incremental (window-copy.c:2949, 2954, 2962)"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "command search-forward-incremental: empty incremental search argument"
+      },
+      "why": "search-forward-incremental and search-backward-incremental need a one-byte prefix before the pattern; on an empty argument tmux runs prefix = *arg0++ and reads out of bounds past the NUL terminator at window-copy.c:2949, 2954, 2962 and window-copy.c:3006, 3011, 3019, so the library rejects empty arguments for both commands with a typed error"
+    },
+    {
+      "id": "limit.modes.prompt-history-entries",
+      "decision": "fix",
+      "commands": [
+        ["set-option", "-s", "prompt-history-limit", "4097"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "accepts prompt-history-limit from 0 to INT_MAX (2147483647) in options-table.c:525-532 and keeps up to that many entries per prompt type in prompt-history.c:186-220"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "prompt history entries 4097 exceeds maximum 4096"
+      },
+      "why": "PromptHistory caps history entries per prompt type at HISTORY_ENTRIES_MAX (4096) in try_new and set_limit; tmux accepts values up to INT_MAX (2147483647) in options-table.c:525-532, so the library refuses limits above 4096 with PromptError::LimitExceeded and quirk id limit.modes.prompt-history-entries"
+    }
+  ]
+}

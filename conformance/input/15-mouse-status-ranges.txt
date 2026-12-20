@@ -1,0 +1,24 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: set-option -g status-format[0] "#[range=left]LEFT#[norange] #[range=window|0]WIN0#[norange] #[range=pane|%0]PANE0#[norange] #[range=session|$0]SESS0#[norange] #[range=user|tag]USER#[norange] #[range=control|2]CTL#[norange] DEF #[align=right]#[range=right]RIGHT#[norange]"
+bind: -T root MouseDown1StatusLeft down1_left
+bind: -T root MouseDown1StatusRight down1_right
+bind: -T root MouseDown1Status down1_status
+bind: -T root MouseDown1StatusDefault down1_default
+bind: -T root MouseDown1Control2 down1_ctl2
+mouse: down 1 1 23
+mouse: up 1 1 23
+mouse: down 1 6 23
+mouse: up 1 6 23
+mouse: down 1 12 23
+mouse: up 1 12 23
+mouse: down 1 18 23
+mouse: up 1 18 23
+mouse: down 1 29 23
+mouse: up 1 29 23
+mouse: down 1 24 23
+mouse: up 1 24 23
+mouse: down 1 33 23
+mouse: up 1 33 23
+mouse: down 1 77 23
+mouse: up 1 77 23

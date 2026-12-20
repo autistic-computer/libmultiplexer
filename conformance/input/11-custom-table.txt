@@ -1,0 +1,14 @@
+size: 80 24
+bind: -T prefix m enter_custom switch custom
+bind: -T custom x custom_x
+bind: -T custom y custom_y
+bind: -T root r root_r
+key: x
+key: C-b
+key: m
+key: x
+key: y
+key: C-b
+key: m
+key: z
+key: r

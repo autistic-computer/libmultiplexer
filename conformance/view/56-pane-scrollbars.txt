@@ -1,0 +1,7 @@
+size: 60 16
+set-window-option pane-scrollbars on
+set-window-option pane-scrollbars-position right
+set-window-option pane-scrollbars-style fg=white,bg=blue,width=1,pad=1
+split-window -h
+set-option -p -t %1 pane-scrollbars-style fg=yellow,bg=green,width=2,pad=0
+respawn-pane -k -t %0 "printf '%40s' '' | tr ' ' '\\n'; sleep 300"

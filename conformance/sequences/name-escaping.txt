@@ -1,0 +1,2 @@
+new-session -d -s a 'cat	-'
+list-windows -t a -F '[#{window_name}]'

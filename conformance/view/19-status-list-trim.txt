@@ -1,0 +1,2 @@
+size: 40 10
+set-option status-format[0] '#[align=left]L #[list=on align=left]#[list=left-marker]<#[list=right-marker]>#[list=on]0:alpha 1:bravo 2:charlie #[list=focus,fg=red,bold]3:delta#[default,list=on] 4:echo 5:foxtrot 6:golf #[nolist]#[align=right] R'

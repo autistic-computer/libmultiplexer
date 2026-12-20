@@ -1,0 +1,18 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: set-option -g status 2
+setup: set-option -g status-position top
+setup: set-option -g status-format[0] "#[range=left]TOP0#[norange] MID0"
+setup: set-option -g status-format[1] "#[range=user|row1]TOP1#[norange] MID1"
+bind: -T root MouseDown1StatusLeft down1_left
+bind: -T root MouseDown1Status down1_status
+bind: -T root MouseDown1StatusDefault down1_default
+bind: -T root MouseDown1Pane down1_pane
+mouse: down 1 1 0
+mouse: up 1 1 0
+mouse: down 1 1 1
+mouse: up 1 1 1
+mouse: down 1 7 1
+mouse: up 1 7 1
+mouse: down 1 10 5
+mouse: up 1 10 5

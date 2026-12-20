@@ -1,0 +1,12 @@
+size: 80 24
+engine-only: true
+check-geom: true
+check-copy-drag: true
+pre-setup: set-environment -g MUX_PANE_FILL 16
+setup: set-option -g mouse on
+setup: split-window -h
+bind-cmd: -T root MouseDrag1Pane copy-mode -M
+mouse: down 1 45 3
+mouse: drag 1 50 4
+mouse: drag 1 55 6
+mouse: up 1 55 6

@@ -1,0 +1,9 @@
+size: 30 12
+set-window-option window-size manual
+resize-window -x 20 -y 8
+set-window-option pane-border-status top
+set-window-option pane-border-indicators arrows
+set-window-option pane-border-format 'THIS-PANE-STATUS-IS-MUCH-WIDER-THAN-THE-PANE-ITSELF'
+split-window -v
+split-window -h
+select-pane -t 1

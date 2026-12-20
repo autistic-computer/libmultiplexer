@@ -1,0 +1,5 @@
+new-pane -OE -t %0
+new-window -t w: cat -
+split-window -E -t %2
+join-pane -f -s %3 -t %0
+display-message -p -t w: '#{pane_id} #{window_index}'

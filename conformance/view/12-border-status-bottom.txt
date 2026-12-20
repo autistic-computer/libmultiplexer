@@ -1,0 +1,7 @@
+size: 50 16
+set-window-option pane-border-status bottom
+set-window-option pane-border-format '#[fg=cyan]B#{pane_index}#[default]'
+split-window -v
+select-pane -t 0
+split-window -h
+select-pane -t 1

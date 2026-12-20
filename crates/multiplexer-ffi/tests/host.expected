@@ -1,0 +1,227 @@
+== startup
+REQ id=0 glob_paths pattern=/etc/host.conf
+REQ id=1 read_file path=/etc/host.conf
+== sessions_and_clients
+REQ id=2 start_pane pane=%0 size=80x24 mode=1
+REQ id=3 start_pane pane=%1 size=80x24 mode=1
+REQ id=4 close_pane pane=%1
+REQ id=5 start_pane pane=%2 size=80x24 mode=1
+REQ id=6 start_pane pane=%3 size=39x24 mode=1
+REQ id=7 resize_pane pane=%0 size=40x24
+REQ id=8 start_pane pane=%4 size=40x6 mode=1
+REQ id=9 start_pane pane=%5 size=40x6 mode=1
+REPLY error=create pane failed: spawn refused
+REQ id=10 resize_pane pane=%0 size=80x24
+REQ id=11 resize_pane pane=%0 size=40x24
+REQ id=12 lookup_account mode=1 name=alice
+REQ id=13 lookup_account mode=1 name=bob
+REQ id=14 lookup_account mode=2 name=devs
+REQ id=15 lookup_account_names count=4 (1:1000) (1:2000) (1:2001) (2:3000)
+REPLY ok lines=4 | tester (U,W) | alice (U,R)
+REQ id=16 resize_pane pane=%0 size=50x44
+REQ id=17 resize_pane pane=%3 size=49x44
+REPLY client_connected=0
+REPLY client_connected=1
+REQ id=18 client_bytes client=1 mode=1 bytes=24
+REPLY error=access not allowed
+REQ id=19 resize_pane pane=%0 size=40x23
+REQ id=20 resize_pane pane=%3 size=39x23
+REQ id=21 client_bytes client=1 mode=1 bytes=101
+REPLY client_connected=2
+REPLY client_connected=3
+REQ id=22 suspend_client client=2
+REQ id=23 detach_client client=2 reason=1
+REQ id=24 client_bytes client=1 mode=1 bytes=22
+REQ id=25 lock_client client=3 cmd=lock -np
+REQ id=26 resize_pane pane=%0 size=50x44
+REQ id=27 resize_pane pane=%3 size=49x44
+REQ id=28 client_bytes client=1 mode=1 bytes=103
+REQ id=29 exec_client client=3 cmd=echo bye
+REQ id=30 detach_client client=3 reason=1
+REQ id=32 query_clipboard client=0
+REQ id=33 report_pane_colours client=0 pane=%0 data=rgb:ffff/0000/0000
+REQ id=34 resize_pane pane=%0 size=52x45
+REQ id=35 resize_pane pane=%3 size=51x45
+REQ id=38 query_terminal_colours client=0
+REQ id=40 query_terminal_colours client=0
+REQ id=41 client_message client=0 msg=#[link=https://msg.example]hello-msg#[nolink]
+READ sessions=2 windows=2 panes=4 clients=2
+READ session id=0 name=work group=work wins=2 attached=2
+READ window id=0 name=main size=104x45 panes=3
+READ client id=0 kind=1 size=104x46 theme=2 name=term0 tty=/dev/pts/0 table=root msg=#[link=https://msg.example]hello-msg#[nolink]
+== pane_facts_and_io
+READ pane_facts pane=%0 pid=5555 cur=4,2 hist=120/9000 tabs=8,16,24 b1=shell-title b2=/work/dir b3=zsh b4=X b5=needle b6=/tmp/pane0 b7=/dev/pts/10 b8=/start/dir b9=/bin/sh
+REQ id=43 write_pane pane=%0 data=hi
+REQ id=44 reset_pane pane=%0
+REQ id=45 capture_pane pane=%0 src=3
+REQ id=46 capture_pane pane=%0 src=1
+REQ id=47 capture_pane pane=%0 src=2
+REQ id=48 capture_pane pane=%0 src=2
+REQ id=49 capture_pane pane=%0 src=3
+REQ id=50 capture_pane pane=%0 src=3
+REQ id=51 clear_pane_history pane=%0 mode=1
+REQ id=54 clear_pane_history pane=%0 mode=2
+REQ id=57 trim_pane_history pane=%0
+REQ id=58 open_pane_pipe pane=%0 mode=1 cmd=cat
+REQ id=59 open_pane_pipe pane=%0 mode=2 cmd=cat
+REQ id=60 close_pane_pipe pane=%0
+REQ id=61 open_pane_pipe pane=%0 mode=3 cmd=cat
+REQ id=62 close_pane_pipe pane=%0
+REQ id=64 write_file mode=1 path=/tmp/buf.out bytes=19
+REQ id=65 write_file mode=2 path=/tmp/buf.out bytes=19
+REQ id=66 start_pane pane=%6 size=52x22 mode=3
+REQ id=67 resize_pane pane=%0 size=52x22
+REQ id=69 resize_pane pane=%0 size=52x45
+REPLY client_connected=4
+REQ id=71 resize_pane pane=%0 size=52x22
+REQ id=74 feed_pane_input pane=%7 hold=0
+REQ id=75 resize_pane pane=%0 size=52x45
+REPLY client_connected=5
+REQ id=78 resize_pane pane=%0 size=52x22
+REQ id=81 feed_pane_input pane=%8 hold=1
+REQ id=83 resize_pane pane=%0 size=52x45
+REQ id=84 close_pane pane=%8
+REQ id=86 cancel_pane_input target=81
+REQ id=87 end_client client=5 reason=6
+REPLY exit_status=1 lines=0
+REQ id=88 query_pane_facts count=3 (1:%0) (5:%0) (5:%0)
+REPLY ok lines=1 | 4096 8 8
+REQ id=89 query_terminals
+REPLY ok lines=1 | xterm-256color: RGB
+REQ id=90 query_jobs
+REPLY ok lines=1 | job 1: running
+REQ id=91 run_job out=1 cmd=echo hi
+REPLY ok lines=1 | hi-out
+REQ id=92 run_job out=1 cmd=true
+DEADLINE 1700000001270
+REQ id=94 run_job out=1 cmd=echo later
+REPLY ok lines=1 | later-out
+REQ id=95 set_clipboard flags=2 bytes=7
+REQ id=97 set_clipboard flags=130 bytes=16
+== views_and_streaming
+REQ id=99 run_job out=2 cmd=echo stream
+REQ id=101 cancel_job target=99
+REQ id=102 run_job out=2 cmd=echo stream
+REQ id=103 client_message client=0 msg=#[link=https://msg.example]hello-msg#[nolink]
+VIEW base client=0 size=104x46 panes=3 runs=170 status=1 psl=3 over=1
+VIEW status0 spans=3 ranges=1 text_len=104 links=https://st.example
+VIEW pane_status0 pane=%0 spans=2 ranges=1 links=https://pb.example
+VIEW override spans=2 links=https://msg.example raw=#[link=https://msg.example]hello-msg#[nolink]
+EXPAND work:4096
+== input_and_overlays
+REQ id=105 prompt_opened flags=2 mode=1
+REQ id=106 prompt_opened flags=2 mode=1
+PROMPT client type=1 cur=3 label=#[link=https://pr.example]go>#[nolink]  text=val rendered=#[link=https://pr.example]go>#[nolink] val spans=4 links=https://pr.example
+REQ id=107 prompt_opened flags=2 mode=2
+REQ id=108 write_pane pane=%0 data=\x1b[<0;3;2M
+REQ id=109 write_pane pane=%0 data=\x1b[<32;5;2M
+REQ id=111 query_pane_facts count=3 (2:%0) (3:%0) (4:%0)
+REQ id=113 query_pane_facts count=1 (2:%0)
+VIEW menu size=13x5 rows=3 title_links=https://menu.example row0_spans=4 row0_links=https://row.example
+REQ id=119 resize_pane pane=%4 size=104x45
+VIEW display_panes pane=%4 entries=3 e0=%0:0 fmt_links=https://dp.example
+MODE pane=%4 kind=7 depth=1
+REQ id=122 resize_pane pane=%4 size=40x6
+REQ id=129 open_popup client=0 size=34x8
+REQ id=130 resize_pane pane=%0 size=50x44
+REQ id=131 resize_pane pane=%3 size=49x44
+REQ id=132 resize_popup client=0 size=34x8
+REQ id=135 write_popup client=0 data=a
+VIEW popup size=36x10 title_spans=2 title_links=https://pop.example
+REQ id=136 close_popup client=0
+REQ id=139 open_popup client=0 size=28x6
+FIXES count=1
+REQ id=140 close_popup client=0
+REQ id=143 open_popup client=0 size=22x4
+REQ id=144 close_popup client=0
+REQ id=147 open_popup client=0 size=22x4
+REQ id=148 close_popup client=0
+== modes
+CLOCK colour=1 style=3
+REQ id=154 pane_view_line pane=%0 line=bind-key    -T prefix Tab     new-pane -E -X 0 -Y 0 -x "75%" -y "30%" \\; move-pane -P bottom-centre \\; switch-mode -kw
+REQ id=155 pane_view_line pane=%0 line=bind-key    -T prefix Space   next-layout
+VIEW_MODE pane=%0 source=3
+REQ id=248 copy_mode_action pane=%0 cmd=24
+REQ id=253 copy_mode_action pane=%0 cmd=88
+REQ id=254 copy_mode_action pane=%0 cmd=38
+COPY source=1 flags=96 c1=needle c2=z c3=!"#$%&'()*+,-./:;<=>?@[\\]^`{|}~ c4=#[align=right]#{t/p:top_line_time}#{?#{e|>:#{top_line_time},0}, ,}[#{copy_position}/#{copy_position_limit}]#{?search_timed_out, (timed out),#{?search_count, (#{search_count}#{?search_count_partial,+,} results),}}
+REQ id=255 capture_pane pane=%0 src=3
+REQ id=256 copy_mode_action pane=%0 cmd=49
+REQ id=257 copy_mode_action pane=%0 cmd=49
+REQ id=258 copy_mode_action pane=%0 cmd=88
+REQ id=259 copy_mode_action pane=%0 cmd=87
+REQ id=260 copy_mode_action pane=%0 cmd=89
+REQ id=261 copy_mode_action pane=%0 cmd=89
+REQ id=262 copy_mode_action pane=%0 cmd=89
+REQ id=263 copy_mode_action pane=%0 cmd=89
+REQ id=264 copy_mode_action pane=%0 cmd=37
+REQ id=265 copy_mode_action pane=%0 cmd=41
+REQ id=266 copy_mode_action pane=%0 cmd=40
+REQ id=267 copy_mode_action pane=%0 cmd=94
+REQ id=268 copy_mode_action pane=%0 cmd=94
+REQ id=269 copy_mode_action pane=%0 cmd=94
+REQ id=270 copy_mode_action pane=%0 cmd=24
+REQ id=271 copy_mode_action pane=%0 cmd=24
+REQ id=276 copy_mode_action pane=%0 cmd=24
+REQ id=281 copy_mode_action pane=%0 cmd=24
+REQ id=286 copy_mode_action pane=%0 cmd=24
+REQ id=291 copy_mode_action pane=%0 cmd=24
+== choosers
+TREE slots mode=2 rows=7 tagged=1 row0_links=https://tr.example filter=1 search=w title= 0 (sort: index) (view: preview) (filter: active)  slots=3 slot0_links=https://slot.example help=34
+TREE info mode=2 lines=21 line0_spans=5
+TREE buffer mode=3 lines=1 line0_spans=2
+TREE waiting none visible=0
+TREE waiting pending box=39,21,22x3 text=41,22 style=8,8,8,0 value=WAITING FOR EDITOR
+REQ id=301 create_temp_file bytes=7 path=/tmp/mux-host-1
+REQ id=302 start_pane pane=%9 size=88x37 mode=2
+TREE waiting running box=33,21,33x3 text=35,22 style=8,8,8,0 value=WAITING FOR EDITOR (PID 1006)
+REQ id=306 read_file path=/tmp/mux-host-1
+REQ id=308 remove_file path=/tmp/mux-host-1
+TREE waiting closed visible=0
+REQ id=319 check_executable path=/tmp/bad-shell
+REQ id=320 client_message client=0 msg=Not a suitable shell: /tmp/bad-shell
+REQ id=323 check_executable path=/bin/zsh
+REQ id=329 run_job out=2 cmd=echo tvjob
+TREE facts mode=5 line=This expands to: stream-ok 0,0,1,2,3,4
+SWITCH total=2 rows=2 row0_spans=6
+PROMPT pane type=2 cur=1 label=(search)  text=w rendered=(search) w spans=3 links=
+== teardown
+REQ id=337 resize_pane pane=%0 size=40x23
+REQ id=338 resize_pane pane=%3 size=39x23
+REPLY client_connected=6
+REQ id=340 detach_client client=6 reason=2
+REQ id=341 resize_pane pane=%0 size=50x44
+REQ id=342 resize_pane pane=%3 size=49x44
+REQ id=345 resize_pane pane=%0 size=40x23
+REQ id=346 resize_pane pane=%3 size=39x23
+REPLY client_connected=7
+REQ id=348 lookup_account mode=1 name=bob
+REQ id=349 end_client client=7 reason=8
+REQ id=350 resize_pane pane=%0 size=50x44
+REQ id=351 resize_pane pane=%3 size=49x44
+REQ id=354 resize_pane pane=%0 size=40x23
+REQ id=355 resize_pane pane=%3 size=39x23
+REPLY client_connected=8
+REQ id=357 suspend_client client=8
+REQ id=358 resize_pane pane=%0 size=50x44
+REQ id=359 resize_pane pane=%3 size=49x44
+REQ id=362 resize_pane pane=%0 size=40x23
+REQ id=363 resize_pane pane=%3 size=39x23
+REQ id=365 suspend_client client=8
+REQ id=366 resize_pane pane=%0 size=50x44
+REQ id=367 resize_pane pane=%3 size=49x44
+REQ id=369 start_pane pane=%10 size=80x24 mode=1
+REQ id=372 resize_pane pane=%10 size=80x23
+REPLY client_connected=9
+REQ id=377 close_pane pane=%10
+REQ id=378 end_client client=9 reason=6
+REQ id=380 cancel_job target=102
+REQ id=381 write_pane pane=%0 data=\x1b[O
+REQ id=382 end_client client=4 reason=7
+REQ id=383 end_client client=8 reason=5
+REQ id=384 close_pane pane=%0
+REQ id=385 close_pane pane=%3
+REQ id=386 close_pane pane=%4
+REQ id=387 close_pane pane=%2
+REQ id=388 stop_server
+COUNTS requests=45/45 completions=20/20 inputs=24/24 pane_facts=19/19 popup_facts=2/2 enums=156/156

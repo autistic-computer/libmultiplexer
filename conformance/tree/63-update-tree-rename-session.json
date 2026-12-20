@@ -1,0 +1,12 @@
+{
+  "chooser": "tree-windows",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "status-interval", "0"]
+  ],
+  "actions": [
+    {"kind": "command", "argv": ["rename-session", "-t", "alpha", "renamed"]},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

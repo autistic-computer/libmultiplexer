@@ -1,0 +1,35 @@
+new-session -d -s mk -n main -x 80 -y 24 cat -
+split-window -d -h -t mk:0.0 cat -
+copy-mode -k -t mk:0.1
+display-message -p -t mk:0.1 '#{pane_in_mode}:#{pane_mode}'
+send-keys -X -t mk:0.1 cancel
+list-panes -t mk:0 -F '#{pane_id}'
+split-window -d -h -t mk:0.0 cat -
+copy-mode -k -t mk:0.1
+copy-mode -q -t mk:0.1
+list-panes -t mk:0 -F '#{pane_id}'
+new-window -d -t mk:1 -n extra cat -
+copy-mode -k -t mk:1.0
+send-keys -X -t mk:1.0 cancel
+list-windows -t mk -F '#{window_index}:#{window_name}'
+set-buffer -b b0 hi
+split-window -d -h -t mk:0.0 cat -
+choose-tree -k -t mk:0.1
+copy-mode -q -t mk:0.1
+list-panes -t mk:0 -F '#{pane_id}'
+split-window -d -h -t mk:0.0 cat -
+choose-buffer -k -F '#{buffer_name}' -t mk:0.1
+copy-mode -q -t mk:0.1
+list-panes -t mk:0 -F '#{pane_id}'
+split-window -d -h -t mk:0.0 cat -
+customize-mode -k -t mk:0.1
+copy-mode -q -t mk:0.1
+list-panes -t mk:0 -F '#{pane_id}'
+split-window -d -h -t mk:0.0 cat -
+switch-mode -k -t mk:0.1
+copy-mode -q -t mk:0.1
+list-panes -t mk:0 -F '#{pane_id}'
+split-window -d -h -t mk:0.0 cat -
+display-panes -k -d 0 -t mk:0.1
+copy-mode -q -t mk:0.1
+list-panes -t mk:0 -F '#{pane_id}'

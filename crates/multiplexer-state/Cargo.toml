@@ -1,0 +1,28 @@
+[package]
+name = "multiplexer-state"
+version.workspace = true
+description = "Sessions, windows, links, panes and target resolution for a terminal multiplexer"
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+rustdoc-args = [
+    "--generate-link-to-definition",
+    "--generate-macro-expansion",
+    "--extern-html-root-url=core=https://doc.rust-lang.org",
+    "--extern-html-root-url=alloc=https://doc.rust-lang.org",
+    "--extern-html-root-url=std=https://doc.rust-lang.org",
+]
+
+[dependencies]
+multiplexer-lang.workspace = true
+multiplexer-layout.workspace = true
+multiplexer-text.workspace = true
+
+[lints]
+workspace = true

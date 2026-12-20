@@ -1,0 +1,22 @@
+{
+  "chooser": "tree-panes",
+  "flags": ["-O", "z"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-window", "-t", "alpha", "-n", "win1", "sleep 300"],
+    ["select-pane", "-t", "alpha:1.0", "-T", "zzpane"],
+    ["split-window", "-t", "alpha:1", "sleep 300"],
+    ["select-pane", "-t", "alpha:1.1", "-T", "aapane"],
+    ["select-window", "-t", "alpha:0"]
+  ],
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Enter"}
+  ]
+}

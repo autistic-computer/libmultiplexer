@@ -1,0 +1,16 @@
+size: 80 24
+engine-only: true
+bind-cmd: -T root F1 display-popup -w 30 -h 8 "sleep 60"
+bind: -n a root-a
+key: F1
+wait: 100
+key: a
+key: Escape
+wait: 600
+key: a
+key: F1
+wait: 100
+key: a
+key: C-c
+wait: 100
+key: a

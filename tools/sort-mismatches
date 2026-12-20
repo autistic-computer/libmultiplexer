@@ -1,0 +1,2836 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+USAGE_DESCRIPTION = """Sort harness report mismatches into recorded fixes and failures.
+
+Record file format (--record, repeatable, e.g. conformance/differences.json):
+  {
+    "schema": 1,
+    "differences": [
+      {
+        "id":       quirk identifier (matches tmuxspec compat/quirks.json when one exists),
+        "decision": "fix" or "keep" (only "fix" counts as a recorded fix),
+        "commands": list of argv arrays [["cmd", "arg", ...], ...] through the first difference
+                    (or "commands_hex" for non-UTF-8 bytes),
+        "tmux":     {"exit": int, "stdout": str, "stderr": str}
+                    (optional "stdout_hex" and "stderr_hex" for non-UTF-8 bytes),
+        "library":  {"ok": bool, "lines": [str, ...], "error": str when ok is false}
+                    (optional "lines_hex" and "error_hex" for non-UTF-8 bytes),
+        "why":      plain explanation of why the library differs from tmux
+      }
+    ]
+  }
+"""
+
+
+class InputError(Exception):
+    pass
+
+
+def encode_hex(data):
+    return data.hex() if data else "-"
+
+
+def decode_hex(token):
+    if token == "-":
+        return b""
+    try:
+        return bytes.fromhex(token)
+    except ValueError:
+        return None
+
+
+def read_report_bytes(field):
+    if isinstance(field, dict):
+        if "hex" in field and isinstance(field["hex"], str):
+            try:
+                return bytes.fromhex(field["hex"])
+            except ValueError:
+                return None
+        if "text" in field and isinstance(field["text"], str):
+            return field["text"].encode("utf-8")
+        return None
+    if isinstance(field, str):
+        return field.encode("utf-8")
+    return None
+
+
+def read_report_argv(item):
+    if not isinstance(item, dict):
+        return None
+    if "argv_hex" in item:
+        raw = item["argv_hex"]
+        if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+            return None
+        try:
+            return [bytes.fromhex(x) for x in raw]
+        except ValueError:
+            return None
+    if "argv" in item:
+        raw = item["argv"]
+        if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+            return None
+        return [x.encode("utf-8") for x in raw]
+    return None
+
+
+def read_record_bytes(obj, key, path, idx):
+    hex_key = f"{key}_hex"
+    if hex_key in obj:
+        val = obj[hex_key]
+        if not isinstance(val, str):
+            raise InputError(f"{path}: entry {idx}: {hex_key} must be a string")
+        try:
+            return bytes.fromhex(val)
+        except ValueError as exc:
+            raise InputError(f"{path}: entry {idx}: invalid {hex_key}: {exc}") from exc
+    if key not in obj or not isinstance(obj[key], str):
+        raise InputError(f"{path}: entry {idx}: missing string field {key}")
+    return obj[key].encode("utf-8")
+
+
+def read_record_lines(obj, path, idx):
+    if "lines_hex" in obj:
+        raw = obj["lines_hex"]
+        if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+            raise InputError(f"{path}: entry {idx}: lines_hex must be a list of strings")
+        try:
+            return [bytes.fromhex(x) for x in raw]
+        except ValueError as exc:
+            raise InputError(f"{path}: entry {idx}: invalid lines_hex: {exc}") from exc
+    if "lines" not in obj or not isinstance(obj["lines"], list) or not all(isinstance(x, str) for x in obj["lines"]):
+        raise InputError(f"{path}: entry {idx}: library.lines must be a list of strings")
+    return [x.encode("utf-8") for x in obj["lines"]]
+
+
+def read_record_commands(raw, path, idx):
+    if "commands_hex" in raw:
+        commands_hex = raw["commands_hex"]
+        if not isinstance(commands_hex, list) or not commands_hex:
+            raise InputError(f"{path}: entry {idx}: 'commands_hex' must be a non-empty list")
+        commands = []
+        for cmd in commands_hex:
+            if not isinstance(cmd, list) or not cmd or not all(isinstance(tok, str) for tok in cmd):
+                raise InputError(f"{path}: entry {idx}: each commands_hex entry must be a non-empty list of strings")
+            try:
+                commands.append([bytes.fromhex(tok) for tok in cmd])
+            except ValueError as exc:
+                raise InputError(f"{path}: entry {idx}: invalid commands_hex: {exc}") from exc
+        return commands
+    commands_raw = raw.get("commands")
+    if not isinstance(commands_raw, list) or not commands_raw:
+        raise InputError(f"{path}: entry {idx}: 'commands' must be a non-empty list")
+    commands = []
+    for cmd in commands_raw:
+        if not isinstance(cmd, list) or not cmd or not all(isinstance(tok, str) for tok in cmd):
+            raise InputError(f"{path}: entry {idx}: each command must be a non-empty list of strings")
+        commands.append([tok.encode("utf-8") for tok in cmd])
+    return commands
+
+
+def load_record(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise InputError(f"cannot load record {path}: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("differences"), list):
+        raise InputError(f"{path}: expected object with 'differences' list")
+    entries = []
+    for idx, raw in enumerate(data["differences"]):
+        if not isinstance(raw, dict):
+            raise InputError(f"{path}: entry {idx} must be an object")
+        entry_id = raw.get("id")
+        decision = raw.get("decision")
+        why = raw.get("why")
+        tmux_raw = raw.get("tmux")
+        lib_raw = raw.get("library")
+        if not isinstance(entry_id, str) or not entry_id:
+            raise InputError(f"{path}: entry {idx}: missing string 'id'")
+        if decision not in ("fix", "keep", "deferred"):
+            raise InputError(f"{path}: entry {idx}: 'decision' must be 'fix', 'keep', or 'deferred'")
+        if not isinstance(why, str) or not why:
+            raise InputError(f"{path}: entry {idx}: missing string 'why'")
+        commands = read_record_commands(raw, path, idx)
+        if isinstance(tmux_raw, str) and tmux_raw and isinstance(lib_raw, str) and lib_raw:
+            tmux_expect = None
+            lib_expect = None
+        else:
+            if not isinstance(tmux_raw, dict) or type(tmux_raw.get("exit")) is not int:
+                raise InputError(f"{path}: entry {idx}: 'tmux' must have integer 'exit'")
+            tmux_expect = {
+                "exit": tmux_raw["exit"],
+                "stdout": read_record_bytes(tmux_raw, "stdout", path, idx),
+                "stderr": read_record_bytes(tmux_raw, "stderr", path, idx),
+            }
+            if not isinstance(lib_raw, dict) or type(lib_raw.get("ok")) is not bool:
+                raise InputError(f"{path}: entry {idx}: 'library' must have boolean 'ok'")
+            lib_expect = {
+                "ok": lib_raw["ok"],
+                "lines": read_record_lines(lib_raw, path, idx),
+                "error": None if lib_raw["ok"] else read_record_bytes(lib_raw, "error", path, idx),
+            }
+        entries.append({
+            "id": entry_id,
+            "decision": decision,
+            "commands": commands,
+            "tmux": tmux_expect,
+            "library": lib_expect,
+        })
+    return entries
+
+
+def parse_request_line(request_line):
+    if not isinstance(request_line, str):
+        return None
+    words = [word for word in request_line.strip().split(" ") if word]
+    if not words:
+        return None
+    kind = words[0]
+    if kind == "string" and len(words) == 2:
+        data = decode_hex(words[1])
+        return None if data is None else ("string", None, data)
+    if kind == "file" and len(words) == 3:
+        name = decode_hex(words[1])
+        data = decode_hex(words[2])
+        return None if (name is None or data is None) else ("file", name, data)
+    if kind == "argv":
+        args = []
+        for token in words[1:]:
+            val = decode_hex(token)
+            if val is None:
+                return None
+            args.append(val)
+        return ("argv", None, tuple(args))
+    return None
+
+
+def validate_setup_line(line):
+    if not isinstance(line, str):
+        return False
+    words = [word for word in line.strip().split(" ") if word]
+    if not words:
+        return False
+    tag = words[0]
+    if tag in ("env", "userhome") and len(words) == 3:
+        return decode_hex(words[1]) is not None and decode_hex(words[2]) is not None
+    if tag in ("home", "alias") and len(words) == 2:
+        return decode_hex(words[1]) is not None
+    return False
+
+
+def parse_reply_line(reply_line):
+    if not isinstance(reply_line, str):
+        return None
+    parts = reply_line.strip().split(" ")
+    if len(parts) != 2 or parts[0] not in ("ok", "error"):
+        return None
+    payload = decode_hex(parts[1])
+    if payload is None:
+        return None
+    return (parts[0] == "ok", payload)
+
+
+def build_request_line(kind, file_name, payload):
+    if kind == "string":
+        return f"string {encode_hex(payload)}"
+    if kind == "file":
+        return f"file {encode_hex(file_name)} {encode_hex(payload)}"
+    if kind == "argv":
+        if not payload:
+            return "argv"
+        return "argv " + " ".join(encode_hex(arg) for arg in payload)
+    raise InputError(f"unsupported request kind: {kind}")
+
+
+def is_decimal_nat(token):
+    return isinstance(token, str) and bool(token) and token.isascii() and token.isdigit()
+
+
+def parse_server_request_line(request_line):
+    if not isinstance(request_line, str):
+        return None
+    words = [word for word in request_line.strip().split(" ") if word]
+    if not words:
+        return None
+    verb = words[0]
+    if verb == "run" and len(words) >= 2:
+        client = words[1]
+        if client != "-" and not is_decimal_nat(client):
+            return None
+        for token in words[2:]:
+            if decode_hex(token) is None:
+                return None
+        return " ".join(words)
+    if verb == "text" and len(words) == 3:
+        client = words[1]
+        if (client != "-" and not is_decimal_nat(client)) or decode_hex(words[2]) is None:
+            return None
+        return " ".join(words)
+    if verb in ("alert-activity", "alert-bell", "alert-tick", "disconnect") and len(words) == 2:
+        if not is_decimal_nat(words[1]):
+            return None
+        return " ".join(words)
+    if verb == "event" and len(words) == 2:
+        if decode_hex(words[1]) is None:
+            return None
+        return " ".join(words)
+    return None
+
+
+def decode_optional_log_hex(value, field, path, line_no):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise InputError(f"{path}:{line_no}: '{field}' must be a hex string or null")
+    if len(value) % 2 != 0 or value != value.lower():
+        raise InputError(f"{path}:{line_no}: invalid hex in '{field}'")
+    try:
+        return bytes.fromhex(value)
+    except ValueError as exc:
+        raise InputError(f"{path}:{line_no}: invalid hex in '{field}': {exc}") from exc
+
+
+def load_differences_log(path):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise InputError(f"cannot load differences log {path}: {exc}") from exc
+    parse_logged = {}
+    server_logged = {}
+    for line_no, raw_line in enumerate(text.splitlines(), 1):
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        try:
+            item = json.loads(stripped)
+        except ValueError as exc:
+            raise InputError(f"{path}:{line_no}: invalid JSON: {exc}") from exc
+        if not isinstance(item, dict):
+            raise InputError(f"{path}:{line_no}: expected JSON object")
+        quirks = item.get("quirks")
+        if (
+            not isinstance(quirks, list)
+            or not quirks
+            or not all(isinstance(q, str) and q for q in quirks)
+        ):
+            raise InputError(f"{path}:{line_no}: 'quirks' must be a non-empty list of strings")
+        req_str = item.get("request")
+        parsed_req = parse_request_line(req_str)
+        if parsed_req is not None:
+            setup_raw = item.get("setup")
+            if not isinstance(setup_raw, list) or not all(validate_setup_line(s) for s in setup_raw):
+                raise InputError(f"{path}:{line_no}: 'setup' must be a list of setup lines")
+            reply_parsed = parse_reply_line(item.get("reply"))
+            if reply_parsed is None:
+                raise InputError(f"{path}:{line_no}: invalid or missing 'reply'")
+            hidden_raw = item.get("hidden")
+            if hidden_raw is None:
+                hidden = None
+            elif isinstance(hidden_raw, list) and all(isinstance(h, str) for h in hidden_raw):
+                decoded_hidden = []
+                for tok in hidden_raw:
+                    val = decode_hex(tok)
+                    if val is None:
+                        raise InputError(f"{path}:{line_no}: invalid hex in 'hidden'")
+                    decoded_hidden.append(val)
+                hidden = tuple(decoded_hidden)
+            else:
+                raise InputError(f"{path}:{line_no}: 'hidden' must be a list of hex strings")
+            entry = {
+                "request": req_str.strip(),
+                "key": parsed_req,
+                "setup": tuple(s.strip() for s in setup_raw),
+                "reply_ok": reply_parsed[0],
+                "reply_bytes": reply_parsed[1],
+                "hidden": hidden,
+                "quirks": tuple(sorted(set(quirks))),
+            }
+            parse_logged.setdefault(parsed_req, []).append(entry)
+            continue
+        server_req = parse_server_request_line(req_str)
+        if server_req is not None:
+            cwd_bytes = decode_optional_log_hex(item.get("cwd"), "cwd", path, line_no)
+            home_bytes = decode_optional_log_hex(item.get("home"), "home", path, line_no)
+            entry = {
+                "request": server_req,
+                "cwd": cwd_bytes,
+                "home": home_bytes,
+                "quirks": tuple(sorted(set(quirks))),
+            }
+            server_logged.setdefault((cwd_bytes, home_bytes), []).append(entry)
+            continue
+        raise InputError(f"{path}:{line_no}: invalid or unsupported 'request'")
+    return {"parse": parse_logged, "server": server_logged, "server_consumed": set()}
+
+
+def extract_parse_file_name(mismatch):
+    for container in (mismatch, mismatch.get("input")):
+        if not isinstance(container, dict):
+            continue
+        for key in ("file_hex", "name_hex"):
+            if key in container and isinstance(container[key], str):
+                val = decode_hex(container[key])
+                return val
+        for key in ("file", "name"):
+            if key in container and isinstance(container[key], str):
+                return container[key].encode("utf-8")
+    return b"-"
+
+
+def extract_parse_mismatch_key(mismatch):
+    kind = mismatch.get("kind")
+    inp = mismatch.get("input")
+    if not isinstance(inp, dict):
+        return None
+    if kind == "string":
+        if isinstance(inp.get("hex"), str):
+            val = decode_hex(inp["hex"])
+            return None if val is None else ("string", None, val)
+        if isinstance(inp.get("text"), str):
+            return ("string", None, inp["text"].encode("utf-8"))
+        return None
+    if kind == "file":
+        name = extract_parse_file_name(mismatch)
+        if name is None:
+            return None
+        if isinstance(inp.get("hex"), str):
+            val = decode_hex(inp["hex"])
+            return None if val is None else ("file", name, val)
+        if isinstance(inp.get("text"), str):
+            return ("file", name, inp["text"].encode("utf-8"))
+        return None
+    if kind == "argv":
+        if isinstance(inp.get("argv_hex"), list):
+            args = []
+            for tok in inp["argv_hex"]:
+                if not isinstance(tok, str):
+                    return None
+                val = decode_hex(tok)
+                if val is None:
+                    return None
+                args.append(val)
+            return ("argv", None, tuple(args))
+        if isinstance(inp.get("argv"), list) and all(isinstance(x, str) for x in inp["argv"]):
+            return ("argv", None, tuple(x.encode("utf-8") for x in inp["argv"]))
+        return None
+    return None
+
+
+def extract_parse_answer(obj, kind):
+    if not isinstance(obj, dict):
+        return None
+    if obj.get("protocol_error") or obj.get("outside") or obj.get("server_gone"):
+        return None
+    if type(obj.get("ok")) is not bool:
+        return None
+    ok = obj["ok"]
+    if kind == "file":
+        if "output" not in obj and "hex" not in obj:
+            return None
+        if isinstance(obj.get("hex"), str):
+            data = decode_hex(obj["hex"])
+            if data is None:
+                return None
+        elif isinstance(obj.get("output"), str):
+            data = obj["output"].encode("utf-8")
+        else:
+            return None
+    elif ok:
+        if isinstance(obj.get("hex"), str):
+            data = decode_hex(obj["hex"])
+            if data is None:
+                return None
+        elif isinstance(obj.get("commands"), str):
+            data = obj["commands"].encode("utf-8")
+        else:
+            return None
+    else:
+        if isinstance(obj.get("hex"), str):
+            data = decode_hex(obj["hex"])
+            if data is None:
+                return None
+        elif isinstance(obj.get("error"), str):
+            data = obj["error"].encode("utf-8")
+        else:
+            return None
+    hidden = None
+    if "hidden_hex" in obj:
+        raw_h = obj["hidden_hex"]
+        if not isinstance(raw_h, list) or not all(isinstance(x, str) for x in raw_h):
+            return None
+        decoded = []
+        for tok in raw_h:
+            val = decode_hex(tok)
+            if val is None:
+                return None
+            decoded.append(val)
+        hidden = tuple(decoded)
+    elif "hidden" in obj:
+        raw_h = obj["hidden"]
+        if not isinstance(raw_h, list) or not all(isinstance(x, str) for x in raw_h):
+            return None
+        hidden = tuple(x.encode("utf-8") for x in raw_h)
+    return {"ok": ok, "bytes": data, "hidden": hidden}
+
+
+def parse_answers_equal(actual, expected, kind):
+    if kind == "file":
+        if actual["bytes"] != expected["bytes"]:
+            return False
+    else:
+        if actual["ok"] != expected["ok"] or actual["bytes"] != expected["bytes"]:
+            return False
+    if actual["ok"] and expected["ok"]:
+        if expected["hidden"] is not None and actual["hidden"] is not None:
+            if actual["hidden"] != expected["hidden"]:
+                return False
+    return True
+
+
+def record_tmux_matches_parse(tmux_ans, rec_tmux, kind):
+    if kind == "file":
+        if rec_tmux["exit"] == 0:
+            return tmux_ans["ok"] and tmux_ans["bytes"] == rec_tmux["stdout"]
+        return (not tmux_ans["ok"]) and tmux_ans["bytes"] == rec_tmux["stderr"].removesuffix(b"\n")
+    if rec_tmux["exit"] == 0:
+        return tmux_ans["ok"] and tmux_ans["bytes"] == rec_tmux["stdout"].removesuffix(b"\n")
+    return (not tmux_ans["ok"]) and tmux_ans["bytes"] == rec_tmux["stderr"].removesuffix(b"\n")
+
+
+def record_library_matches_parse(model_ans, rec_lib, kind):
+    if kind == "file":
+        expected = b"".join(line + b"\n" for line in rec_lib["lines"]) if rec_lib["lines"] else b""
+        return model_ans["bytes"] == expected
+    if rec_lib["ok"]:
+        expected = b"\n".join(rec_lib["lines"])
+        return model_ans["ok"] and model_ans["bytes"] == expected
+    return (not model_ans["ok"]) and model_ans["bytes"] == rec_lib["error"]
+
+
+class DriverProcess:
+    def __init__(self, exe):
+        self.exe = str(exe)
+        self.proc = None
+        self.log_path = None
+        self.log_offset = 0
+
+    def start(self):
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        if self.log_path is None:
+            fd, path = tempfile.mkstemp(prefix="sort-mismatches-diff-", suffix=".jsonl")
+            os.close(fd)
+            self.log_path = Path(path)
+            self.log_offset = 0
+        env = dict(os.environ)
+        env["MUX_DIFFERENCES_LOG"] = str(self.log_path)
+        try:
+            self.proc = subprocess.Popen(
+                [self.exe],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="ascii",
+                bufsize=1,
+                env=env,
+            )
+        except OSError as exc:
+            raise InputError(f"cannot start driver {self.exe}: {exc}") from exc
+
+    def close(self):
+        if self.proc is not None:
+            try:
+                if self.proc.stdin:
+                    self.proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=5)
+            self.proc = None
+        if self.log_path is not None:
+            try:
+                self.log_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.log_path = None
+            self.log_offset = 0
+
+    def read_new_quirks(self):
+        if self.log_path is None:
+            return ()
+        try:
+            with self.log_path.open("rb") as fh:
+                fh.seek(self.log_offset)
+                chunk = fh.read()
+                self.log_offset = fh.tell()
+        except OSError:
+            return ()
+        quirks = []
+        for raw_line in chunk.decode("utf-8", errors="replace").splitlines():
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            try:
+                item = json.loads(stripped)
+            except ValueError:
+                continue
+            q = item.get("quirks")
+            if isinstance(q, list):
+                quirks.extend(x for x in q if isinstance(x, str) and x)
+        return tuple(sorted(set(quirks)))
+
+    def send_setup(self, setup_lines):
+        lines = ["reset", *setup_lines]
+        idx = 0
+        while idx < len(lines):
+            chunk = []
+            size = 0
+            while idx < len(lines) and (not chunk or size + len(lines[idx]) < 4096):
+                chunk.append(lines[idx])
+                size += len(lines[idx]) + 1
+                idx += 1
+            self.proc.stdin.write("\n".join(chunk) + "\n")
+            self.proc.stdin.flush()
+            for req in chunk:
+                out = self.proc.stdout.readline()
+                if not out or out.rstrip("\r\n") != "ok":
+                    raise InputError(f"driver setup failed on {req[:64]!r}: {out!r}")
+
+    def query(self, setup_lines, request_line, kind, need_hidden):
+        self.start()
+        self.read_new_quirks()
+        self.send_setup(setup_lines)
+        self.proc.stdin.write(request_line + "\n")
+        self.proc.stdin.flush()
+        out = self.proc.stdout.readline()
+        if not out:
+            raise InputError("driver exited during query")
+        parsed = parse_reply_line(out)
+        if parsed is None:
+            raise InputError(f"bad driver reply: {out!r}")
+        ok, data = parsed
+        if kind == "file" and not ok:
+            raise InputError(f"driver returned error for file request: {out!r}")
+        logged_quirks = self.read_new_quirks()
+        hidden = None
+        if need_hidden and ok:
+            self.proc.stdin.write("hidden\n")
+            self.proc.stdin.flush()
+            hout = self.proc.stdout.readline()
+            if not hout:
+                raise InputError("driver exited during hidden query")
+            parts = hout.rstrip("\r\n").split(" ")
+            if not parts or parts[0] != "ok":
+                raise InputError(f"bad driver hidden reply: {hout!r}")
+            decoded = []
+            for tok in parts[1:]:
+                val = decode_hex(tok)
+                if val is None:
+                    raise InputError(f"bad hex in driver hidden reply: {tok!r}")
+                decoded.append(val)
+            hidden = tuple(decoded)
+        return {"ok": ok, "bytes": data, "hidden": hidden, "quirks": logged_quirks}
+
+
+def is_space(b):
+    return b in (32, 9)
+
+
+def is_word_end(b):
+    return b in (32, 9, 10, 59, 125)
+
+
+def is_var(b, first):
+    if 65 <= b <= 90 or 97 <= b <= 122 or b == 95:
+        return True
+    return (not first) and (48 <= b <= 57)
+
+
+def is_tilde_stop(b):
+    return b in (32, 9, 0, 10, 47, 34, 39)
+
+
+def is_protected_hash(b):
+    return b in (44, 35, 123, 125, 58)
+
+
+def hex_digit(b):
+    if 48 <= b <= 57:
+        return b - 48
+    if 65 <= b <= 70:
+        return b - 55
+    if 97 <= b <= 102:
+        return b - 87
+    return None
+
+
+def wide_utf8_bytes(code):
+    if code < 0x80:
+        return bytes([code])
+    if code < 0x800:
+        return bytes([0xC0 | (code >> 6), 0x80 | (code & 0x3F)])
+    if code < 0x10000:
+        return bytes([0xE0 | (code >> 12), 0x80 | ((code >> 6) & 0x3F), 0x80 | (code & 0x3F)])
+    if code < 0x200000:
+        return bytes([
+            0xF0 | (code >> 18),
+            0x80 | ((code >> 12) & 0x3F),
+            0x80 | ((code >> 6) & 0x3F),
+            0x80 | (code & 0x3F),
+        ])
+    if code < 0x4000000:
+        return bytes([
+            0xF8 | (code >> 24),
+            0x80 | ((code >> 18) & 0x3F),
+            0x80 | ((code >> 12) & 0x3F),
+            0x80 | ((code >> 6) & 0x3F),
+            0x80 | (code & 0x3F),
+        ])
+    return bytes([
+        0xFC | (code >> 30),
+        0x80 | ((code >> 24) & 0x3F),
+        0x80 | ((code >> 18) & 0x3F),
+        0x80 | ((code >> 12) & 0x3F),
+        0x80 | ((code >> 6) & 0x3F),
+        0x80 | (code & 0x3F),
+    ])
+
+
+def octal_escape_bytes(raw):
+    return b"".join(f"\\{b:03o}".encode("ascii") for b in raw)
+
+
+def encode_double_quoted_word(decoded, extra_newlines=0):
+    if not decoded:
+        return b"''" + b"\\\n" * extra_newlines
+    parts = [b'"']
+    for b in decoded:
+        if 32 <= b <= 126 and b not in (34, 92, 36, 126):
+            parts.append(bytes([b]))
+        else:
+            parts.append(f"\\{b:03o}".encode("ascii"))
+    parts.append(b'"')
+    if extra_newlines > 0:
+        parts.append(b"\\\n" * extra_newlines)
+    return b"".join(parts)
+
+
+class StreamReader:
+    def __init__(self, data, ff_as_eof=False):
+        self.data = data
+        self.off = 0
+        self.escapes = 0
+        self.ff_as_eof = ff_as_eof
+        self.newlines_consumed = 0
+
+    def read(self):
+        if self.escapes > 0:
+            self.escapes -= 1
+            return 92
+        while True:
+            if self.off >= len(self.data):
+                if self.escapes == 0:
+                    return None
+                self.escapes -= 1
+                return 92
+            b = self.data[self.off]
+            if self.ff_as_eof and b == 0xFF:
+                self.off += 1
+                if self.escapes == 0:
+                    return None
+                self.escapes -= 1
+                return 92
+            if b == 92:
+                self.off += 1
+                self.escapes += 1
+                continue
+            if b == 10 and (self.escapes & 1) == 1:
+                self.off += 1
+                self.escapes -= 1
+                self.newlines_consumed += 1
+                continue
+            if self.escapes == 0:
+                self.off += 1
+                return b
+            self.escapes -= 1
+            return 92
+
+    def unget(self, ch):
+        if ch is not None and self.off > 0:
+            self.off -= 1
+
+    def at_end(self):
+        return self.escapes == 0 and self.off >= len(self.data)
+
+    def peek_nonspace(self):
+        i = self.off
+        while i < len(self.data) and self.data[i] in (32, 9):
+            i += 1
+        return self.data[i] if i < len(self.data) else None
+
+
+def trailing_backslashes(buf):
+    n = 0
+    i = len(buf) - 1
+    while i >= 0 and buf[i] == 92:
+        n += 1
+        i -= 1
+    return n
+
+
+def flush_continuations(out, reader):
+    n = reader.newlines_consumed
+    if n > 0 and trailing_backslashes(out) % 2 == 0:
+        reader.newlines_consumed = 0
+        out.extend(b"\\\n" * n)
+
+
+def emit_raw_byte_for_state(out, b, state):
+    if state == "single":
+        out.append(b)
+        return
+    if b == 92:
+        out.extend(b"\\\\")
+    elif b == 34 and state == "double":
+        out.extend(b'\\"')
+    elif b == 36:
+        out.extend(b"\\$")
+    elif b == 126:
+        out.extend(b"\\~")
+    elif b == 10:
+        out.extend(b"\\n")
+    elif b == 0xFF:
+        out.extend(b"\\377")
+    elif b < 32 or b >= 127:
+        out.extend(f"\\{b:03o}".encode("ascii"))
+    else:
+        out.append(b)
+
+
+def rewrite_setup_aliases(setup, transform):
+    out = []
+    for line in setup:
+        words = [w for w in line.split(" ") if w]
+        if len(words) == 2 and words[0] == "alias":
+            raw = decode_hex(words[1])
+            if raw is not None and b"=" in raw:
+                name, rhs = raw.split(b"=", 1)
+                new_rhs = transform(rhs)
+                out.append(f"alias {encode_hex(name + b'=' + new_rhs)}")
+                continue
+        out.append(line)
+    return tuple(out)
+
+
+def rewrite_byte_ff_bytes(data, is_file):
+    if 0xFF not in data:
+        return data
+    reader = StreamReader(data, ff_as_eof=True)
+    out = bytearray()
+    eof_seen = False
+    condition = False
+    last_was_newline = True
+    line_has_tokens = False
+    line_is_percent = False
+
+    def emit_sep():
+        if out and (out.endswith(b"\\\n") or out[-1] not in (32, 9, 10, 59, 123, 125)):
+            out.append(32)
+
+    while True:
+        cond = condition
+        condition = False
+        while True:
+            ch = reader.read()
+            flush_continuations(out, reader)
+            if ch is None:
+                if reader.at_end():
+                    if eof_seen and not last_was_newline:
+                        emit_sep()
+                        out.extend(b"%bad")
+                    return bytes(out)
+                if eof_seen:
+                    if not last_was_newline:
+                        emit_sep()
+                        out.extend(b"%bad")
+                    return bytes(out)
+                eof_seen = True
+                if line_has_tokens:
+                    if is_file and not line_is_percent and reader.peek_nonspace() != 37:
+                        out.append(59)
+                    else:
+                        out.append(10)
+                    line_has_tokens = False
+                last_was_newline = True
+                line_is_percent = False
+                break
+            if is_space(ch):
+                out.append(ch)
+                continue
+            if ch == 35:
+                nxt = reader.read()
+                if nxt is None:
+                    flush_continuations(out, reader)
+                    if reader.at_end():
+                        if eof_seen and not last_was_newline:
+                            emit_sep()
+                            out.extend(b"%bad")
+                        return bytes(out)
+                    continue
+                if cond and nxt == 123:
+                    fmt = bytearray(b"#{")
+                    depth = 1
+                    failed = False
+                    while True:
+                        fc = reader.read()
+                        if fc is None or fc == 10:
+                            failed = True
+                            break
+                        if fc == 35:
+                            fc2 = reader.read()
+                            if fc2 is None or fc2 == 10:
+                                failed = True
+                                break
+                            if fc2 == 123:
+                                depth += 1
+                            fmt.extend((35, fc2))
+                        elif fc == 125:
+                            fmt.append(125)
+                            depth -= 1
+                            if depth == 0:
+                                break
+                        else:
+                            fmt.append(fc)
+                    flush_continuations(out, reader)
+                    if failed:
+                        emit_sep()
+                        out.extend(b"%bad")
+                        return bytes(out)
+                    out.extend(fmt)
+                    last_was_newline = False
+                    line_has_tokens = True
+                    break
+                if nxt == 10:
+                    flush_continuations(out, reader)
+                    out.extend(b"#\n")
+                    last_was_newline = True
+                    line_has_tokens = False
+                    line_is_percent = False
+                    break
+                hit_ff = False
+                while nxt is not None and nxt != 10:
+                    nxt = reader.read()
+                flush_continuations(out, reader)
+                if nxt is None and not reader.at_end():
+                    hit_ff = True
+                if hit_ff:
+                    continue
+                if nxt == 10:
+                    out.extend(b"#\n")
+                    last_was_newline = True
+                    line_has_tokens = False
+                    line_is_percent = False
+                    break
+                if eof_seen and not last_was_newline:
+                    emit_sep()
+                    out.extend(b"%bad")
+                return bytes(out)
+            if ch == 13:
+                nxt = reader.read()
+                if nxt == 10:
+                    ch = 10
+                else:
+                    reader.unget(nxt)
+            if ch == 10:
+                flush_continuations(out, reader)
+                out.append(10)
+                last_was_newline = True
+                line_has_tokens = False
+                line_is_percent = False
+                break
+            if ch in (59, 123, 125):
+                out.append(ch)
+                last_was_newline = False
+                line_has_tokens = True
+                break
+            if ch == 37:
+                word = bytearray([37])
+                while True:
+                    b = reader.read()
+                    if b is None:
+                        break
+                    if is_space(b) or b == 10:
+                        reader.unget(b)
+                        break
+                    word.append(b)
+                if not all(b == 37 or (48 <= b <= 57) for b in word):
+                    condition = True
+                    if not line_has_tokens:
+                        line_is_percent = True
+                out.extend(word)
+                flush_continuations(out, reader)
+                if not reader.at_end():
+                    out.append(32)
+                last_was_newline = False
+                line_has_tokens = True
+                break
+            word_out = bytearray()
+            state = "bare"
+            last = None
+            cur = ch
+            nl_before = reader.newlines_consumed
+            word_nl = 0
+            fatal_err = None
+            while cur is not None:
+                if state == "bare" and is_word_end(cur):
+                    reader.unget(cur)
+                    break
+                if state == "bare" and cur == 13:
+                    nxt = reader.read()
+                    if nxt == 10:
+                        reader.unget(10)
+                        break
+                    reader.unget(nxt)
+                    word_out.extend(b"\\r")
+                    last = state
+                    cur = reader.read()
+                    continue
+                if cur == 10:
+                    word_nl += 1
+                    word_out.extend(b"\\n")
+                    cur = reader.read()
+                    while cur is not None and is_space(cur):
+                        cur = reader.read()
+                    if cur == 35:
+                        nxt = reader.read()
+                        if nxt is None:
+                            cur = None
+                            continue
+                        if is_protected_hash(nxt):
+                            reader.unget(nxt)
+                            cur = 35
+                        else:
+                            while cur is not None and cur != 10:
+                                cur = reader.read()
+                    continue
+                if state == "bare" and cur == 39:
+                    state = "single"
+                    cur = reader.read()
+                    continue
+                if state == "bare" and cur == 34:
+                    state = "double"
+                    cur = reader.read()
+                    continue
+                if state == "single" and cur == 39:
+                    state = "bare"
+                    cur = reader.read()
+                    continue
+                if state == "double" and cur == 34:
+                    state = "bare"
+                    cur = reader.read()
+                    continue
+                if state != "single" and cur == 92:
+                    esc = reader.read()
+                    if esc is None:
+                        fatal_err = b"%bad"
+                        break
+                    if 48 <= esc <= 51:
+                        o2 = reader.read()
+                        o3 = reader.read() if (o2 is not None and 48 <= o2 <= 55) else None
+                        if o2 is None or not (48 <= o2 <= 55) or o3 is None or not (48 <= o3 <= 55):
+                            fatal_err = b"\\4"
+                            break
+                        word_out.extend((92, esc, o2, o3))
+                    elif 52 <= esc <= 55:
+                        fatal_err = b"\\4"
+                        break
+                    elif esc in (117, 85):
+                        n_dig = 4 if esc == 117 else 8
+                        digs = bytearray()
+                        for _ in range(n_dig):
+                            d = reader.read()
+                            if d is None or d == 10:
+                                fatal_err = b"%bad"
+                                break
+                            if hex_digit(d) is None:
+                                fatal_err = bytes([92, esc]) + b"z" * n_dig
+                                break
+                            digs.append(d)
+                        if fatal_err is not None:
+                            break
+                        word_out.extend((92, esc))
+                        word_out.extend(digs)
+                    else:
+                        if esc == 10:
+                            word_out.extend(b"\\n")
+                        else:
+                            word_out.extend((92, esc))
+                    last = state
+                    cur = reader.read()
+                    continue
+                if state != "single" and cur == 126 and last != state:
+                    uname = bytearray()
+                    while True:
+                        tb = reader.read()
+                        if tb is None:
+                            break
+                        if is_tilde_stop(tb):
+                            reader.unget(tb)
+                            break
+                        uname.append(tb)
+                    word_out.append(126)
+                    word_out.extend(uname)
+                    word_out.extend(b'""')
+                    last = state
+                    cur = reader.read()
+                    continue
+                if state != "single" and cur == 36:
+                    v1 = reader.read()
+                    if v1 is None:
+                        fatal_err = b"%bad"
+                        break
+                    if v1 == 123:
+                        vname = bytearray()
+                        while True:
+                            vb = reader.read()
+                            if vb is None or (vb != 125 and not is_var(vb, False)):
+                                fatal_err = b"${!}"
+                                break
+                            if vb == 125:
+                                break
+                            vname.append(vb)
+                        if fatal_err is not None:
+                            break
+                        word_out.extend(b"${")
+                        word_out.extend(vname)
+                        word_out.append(125)
+                    elif is_var(v1, True):
+                        vname = bytearray([v1])
+                        while True:
+                            vb = reader.read()
+                            if vb is None:
+                                break
+                            if not is_var(vb, False):
+                                reader.unget(vb)
+                                break
+                            vname.append(vb)
+                        word_out.extend(b"${")
+                        word_out.extend(vname)
+                        word_out.append(125)
+                    else:
+                        word_out.extend(b"\\$")
+                        reader.unget(v1)
+                    last = state
+                    cur = reader.read()
+                    continue
+                emit_raw_byte_for_state(word_out, cur, "double")
+                last = state
+                cur = reader.read()
+            if fatal_err is not None:
+                total_nl = word_nl + (reader.newlines_consumed - nl_before)
+                reader.newlines_consumed = 0
+                if total_nl > 0 and is_file:
+                    out.extend(b"\\\n" * total_nl)
+                emit_sep()
+                out.extend(fatal_err)
+                return bytes(out)
+            total_nl = word_nl + (reader.newlines_consumed - nl_before)
+            reader.newlines_consumed = 0
+            emit_sep()
+            if not word_out:
+                out.extend(b"''")
+            else:
+                out.append(34)
+                out.extend(word_out)
+                out.append(34)
+            if total_nl > 0 and is_file:
+                out.extend(b"\\\n" * total_nl)
+            if not reader.at_end():
+                out.append(32)
+            last_was_newline = False
+            line_has_tokens = True
+            break
+
+
+def rewrite_byte_ff_as_eof(kind, payload, setup):
+    new_setup = rewrite_setup_aliases(setup, lambda rhs: rewrite_byte_ff_bytes(rhs, False))
+    if kind == "argv":
+        return payload, new_setup
+    return rewrite_byte_ff_bytes(payload, kind == "file"), new_setup
+
+
+def rewrite_unicode_bytes(data):
+    if b"\\U" not in data:
+        return data
+    reader = StreamReader(data, ff_as_eof=False)
+    out = bytearray()
+    condition = False
+    while True:
+        cond = condition
+        condition = False
+        ch = reader.read()
+        flush_continuations(out, reader)
+        if ch is None:
+            return bytes(out)
+        if is_space(ch):
+            out.append(ch)
+            continue
+        if ch == 35:
+            nxt = reader.read()
+            if nxt is None:
+                out.append(35)
+                return bytes(out)
+            if cond and nxt == 123:
+                out.extend(b"#{")
+                depth = 1
+                while True:
+                    fc = reader.read()
+                    if fc is None:
+                        return bytes(out)
+                    out.append(fc)
+                    if fc == 10:
+                        break
+                    if fc == 35:
+                        fc2 = reader.read()
+                        if fc2 is None:
+                            return bytes(out)
+                        out.append(fc2)
+                        if fc2 == 10:
+                            break
+                        if fc2 == 123:
+                            depth += 1
+                    elif fc == 125:
+                        depth -= 1
+                        if depth == 0:
+                            break
+                continue
+            out.extend((35, nxt))
+            if nxt != 10:
+                while True:
+                    cc = reader.read()
+                    if cc is None:
+                        return bytes(out)
+                    out.append(cc)
+                    if cc == 10:
+                        break
+            continue
+        if ch == 13:
+            nxt = reader.read()
+            if nxt == 10:
+                out.extend(b"\r\n")
+                continue
+            reader.unget(nxt)
+        if ch in (10, 59, 123, 125):
+            out.append(ch)
+            continue
+        if ch == 37:
+            word = bytearray([37])
+            while True:
+                b = reader.read()
+                if b is None:
+                    break
+                if is_space(b) or b == 10:
+                    reader.unget(b)
+                    break
+                word.append(b)
+            if not all(b == 37 or (48 <= b <= 57) for b in word):
+                condition = True
+            out.extend(word)
+            continue
+        state = "bare"
+        cur = ch
+        while cur is not None:
+            if state == "bare" and is_word_end(cur):
+                reader.unget(cur)
+                break
+            if state == "bare" and cur == 13:
+                nxt = reader.read()
+                if nxt == 10:
+                    reader.unget(10)
+                    break
+                reader.unget(nxt)
+                out.append(13)
+                cur = reader.read()
+                continue
+            if cur == 10:
+                out.append(10)
+                cur = reader.read()
+                while cur is not None and is_space(cur):
+                    out.append(cur)
+                    cur = reader.read()
+                if cur == 35:
+                    nxt = reader.read()
+                    if nxt is None:
+                        out.append(35)
+                        return bytes(out)
+                    if is_protected_hash(nxt):
+                        out.append(35)
+                        reader.unget(nxt)
+                        cur = reader.read()
+                    elif nxt == 10:
+                        out.append(35)
+                        cur = 10
+                    else:
+                        out.extend((35, nxt))
+                        while True:
+                            cc = reader.read()
+                            if cc is None:
+                                flush_continuations(out, reader)
+                                return bytes(out)
+                            if cc == 10:
+                                cur = 10
+                                break
+                            out.append(cc)
+                continue
+            if state == "bare" and cur == 39:
+                state = "single"
+                out.append(39)
+                cur = reader.read()
+                continue
+            if state == "bare" and cur == 34:
+                state = "double"
+                out.append(34)
+                cur = reader.read()
+                continue
+            if state == "single" and cur == 39:
+                state = "bare"
+                out.append(39)
+                cur = reader.read()
+                continue
+            if state == "double" and cur == 34:
+                state = "bare"
+                out.append(34)
+                cur = reader.read()
+                continue
+            if state != "single" and cur == 92:
+                esc = reader.read()
+                if esc is None:
+                    out.append(92)
+                    return bytes(out)
+                if esc == 85:
+                    digs = bytearray()
+                    code = 0
+                    valid_hex = True
+                    for _ in range(8):
+                        d = reader.read()
+                        if d is None:
+                            out.extend(b"\\U")
+                            out.extend(digs)
+                            return bytes(out)
+                        hv = hex_digit(d)
+                        digs.append(d)
+                        if d == 10 or hv is None:
+                            valid_hex = False
+                            break
+                        code = (code << 4) | hv
+                    if valid_hex and 0x110000 <= code <= 0x7FFFFFFF:
+                        out.extend(octal_escape_bytes(wide_utf8_bytes(code)))
+                    else:
+                        out.extend(b"\\U")
+                        out.extend(digs)
+                    cur = reader.read()
+                    continue
+                out.extend((92, esc))
+                cur = reader.read()
+                continue
+            out.append(cur)
+            cur = reader.read()
+
+
+def rewrite_unicode_above_max(kind, payload, setup):
+    new_setup = rewrite_setup_aliases(setup, rewrite_unicode_bytes)
+    if kind == "argv":
+        return payload, new_setup
+    return rewrite_unicode_bytes(payload), new_setup
+
+
+def is_valid_percent_prefix(prefix):
+    if not prefix:
+        return False
+    if all(b == 37 or (48 <= b <= 57) for b in prefix):
+        return True
+    return prefix in (b"%hidden", b"%if", b"%elif", b"%else", b"%endif")
+
+
+def consume_rest_of_word_counting_newlines(reader, start_byte):
+    state = "bare"
+    cur = start_byte
+    nl_before = reader.newlines_consumed
+    word_nl = 0
+    while cur is not None:
+        if state == "bare" and is_word_end(cur):
+            reader.unget(cur)
+            break
+        if state == "bare" and cur == 13:
+            nxt = reader.read()
+            if nxt == 10:
+                reader.unget(10)
+                break
+            reader.unget(nxt)
+            cur = reader.read()
+            continue
+        if cur == 10:
+            word_nl += 1
+            cur = reader.read()
+            while cur is not None and is_space(cur):
+                cur = reader.read()
+            if cur == 35:
+                nxt = reader.read()
+                if nxt is None:
+                    break
+                if is_protected_hash(nxt):
+                    reader.unget(nxt)
+                    cur = 35
+                else:
+                    while cur is not None and cur != 10:
+                        cur = reader.read()
+            continue
+        if state == "bare" and cur == 39:
+            state = "single"
+        elif state == "bare" and cur == 34:
+            state = "double"
+        elif state == "single" and cur == 39:
+            state = "bare"
+        elif state == "double" and cur == 34:
+            state = "bare"
+        elif state != "single" and cur == 92:
+            if reader.read() is None:
+                break
+        cur = reader.read()
+    return word_nl + (reader.newlines_consumed - nl_before)
+
+
+def rewrite_nul_percent_bytes(data):
+    if 0 not in data:
+        return data
+    reader = StreamReader(data, ff_as_eof=False)
+    out = bytearray()
+    condition = False
+    while True:
+        cond = condition
+        condition = False
+        ch = reader.read()
+        flush_continuations(out, reader)
+        if ch is None:
+            return bytes(out)
+        if is_space(ch):
+            out.append(ch)
+            continue
+        if ch == 35:
+            nxt = reader.read()
+            if nxt is None:
+                out.append(35)
+                return bytes(out)
+            if cond and nxt == 123:
+                out.extend(b"#{")
+                depth = 1
+                while True:
+                    fc = reader.read()
+                    if fc is None:
+                        return bytes(out)
+                    out.append(fc)
+                    if fc == 10:
+                        break
+                    if fc == 35:
+                        fc2 = reader.read()
+                        if fc2 is None:
+                            return bytes(out)
+                        out.append(fc2)
+                        if fc2 == 10:
+                            break
+                        if fc2 == 123:
+                            depth += 1
+                    elif fc == 125:
+                        depth -= 1
+                        if depth == 0:
+                            break
+                continue
+            out.extend((35, nxt))
+            if nxt != 10:
+                while True:
+                    cc = reader.read()
+                    if cc is None:
+                        return bytes(out)
+                    out.append(cc)
+                    if cc == 10:
+                        break
+            continue
+        if ch == 13:
+            nxt = reader.read()
+            if nxt == 10:
+                out.extend(b"\r\n")
+                continue
+            reader.unget(nxt)
+        if ch in (10, 59, 123, 125):
+            out.append(ch)
+            continue
+        if ch == 37:
+            prefix = bytearray([37])
+            hit_nul = False
+            while True:
+                b = reader.read()
+                if b is None:
+                    break
+                if is_space(b) or b == 10:
+                    reader.unget(b)
+                    break
+                if b == 0:
+                    hit_nul = True
+                    break
+                prefix.append(b)
+            if hit_nul:
+                if not all(b == 37 or (48 <= b <= 57) for b in prefix):
+                    condition = True
+                extra_nl = consume_rest_of_word_counting_newlines(reader, 0)
+                reader.newlines_consumed = 0
+                out.extend(prefix)
+                out.extend(b" ''")
+                if extra_nl > 0 and is_valid_percent_prefix(bytes(prefix)):
+                    out.extend(b"\\\n" * extra_nl)
+            else:
+                out.extend(prefix)
+                if not all(b == 37 or (48 <= b <= 57) for b in prefix):
+                    condition = True
+            continue
+        state = "bare"
+        cur = ch
+        while cur is not None:
+            if state == "bare" and is_word_end(cur):
+                reader.unget(cur)
+                break
+            if state == "bare" and cur == 13:
+                nxt = reader.read()
+                if nxt == 10:
+                    reader.unget(10)
+                    break
+                reader.unget(nxt)
+                out.append(13)
+                cur = reader.read()
+                continue
+            if cur == 10:
+                out.append(10)
+                cur = reader.read()
+                while cur is not None and is_space(cur):
+                    out.append(cur)
+                    cur = reader.read()
+                if cur == 35:
+                    nxt = reader.read()
+                    if nxt is None:
+                        out.append(35)
+                        return bytes(out)
+                    if is_protected_hash(nxt):
+                        out.append(35)
+                        reader.unget(nxt)
+                        cur = reader.read()
+                    elif nxt == 10:
+                        out.append(35)
+                        cur = 10
+                    else:
+                        out.extend((35, nxt))
+                        while True:
+                            cc = reader.read()
+                            if cc is None:
+                                flush_continuations(out, reader)
+                                return bytes(out)
+                            if cc == 10:
+                                cur = 10
+                                break
+                            out.append(cc)
+                continue
+            if state == "bare" and cur == 39:
+                state = "single"
+                out.append(39)
+            elif state == "bare" and cur == 34:
+                state = "double"
+                out.append(34)
+            elif state == "single" and cur == 39:
+                state = "bare"
+                out.append(39)
+            elif state == "double" and cur == 34:
+                state = "bare"
+                out.append(34)
+            elif state != "single" and cur == 92:
+                esc = reader.read()
+                if esc is None:
+                    out.append(92)
+                    return bytes(out)
+                out.extend((92, esc))
+            else:
+                out.append(cur)
+            cur = reader.read()
+
+
+def rewrite_nul_ends_percent_keyword(kind, payload, setup):
+    if kind == "argv":
+        return payload, setup
+    return rewrite_nul_percent_bytes(payload), setup
+
+
+def rewrite_quoted_hash_bytes(data):
+    if 0 not in data or 35 not in data:
+        return data
+    reader = StreamReader(data, ff_as_eof=False)
+    out = bytearray()
+    condition = False
+    while True:
+        cond = condition
+        condition = False
+        ch = reader.read()
+        flush_continuations(out, reader)
+        if ch is None:
+            return bytes(out)
+        if is_space(ch):
+            out.append(ch)
+            continue
+        if ch == 35:
+            nxt = reader.read()
+            if nxt is None:
+                out.append(35)
+                return bytes(out)
+            if cond and nxt == 123:
+                out.extend(b"#{")
+                depth = 1
+                while True:
+                    fc = reader.read()
+                    if fc is None:
+                        return bytes(out)
+                    out.append(fc)
+                    if fc == 10:
+                        break
+                    if fc == 35:
+                        fc2 = reader.read()
+                        if fc2 is None:
+                            return bytes(out)
+                        out.append(fc2)
+                        if fc2 == 10:
+                            break
+                        if fc2 == 123:
+                            depth += 1
+                    elif fc == 125:
+                        depth -= 1
+                        if depth == 0:
+                            break
+                continue
+            out.extend((35, nxt))
+            if nxt != 10:
+                while True:
+                    cc = reader.read()
+                    if cc is None:
+                        return bytes(out)
+                    out.append(cc)
+                    if cc == 10:
+                        break
+            continue
+        if ch == 13:
+            nxt = reader.read()
+            if nxt == 10:
+                out.extend(b"\r\n")
+                continue
+            reader.unget(nxt)
+        if ch in (10, 59, 123, 125):
+            out.append(ch)
+            continue
+        if ch == 37:
+            word = bytearray([37])
+            while True:
+                b = reader.read()
+                if b is None:
+                    break
+                if is_space(b) or b == 10:
+                    reader.unget(b)
+                    break
+                word.append(b)
+            if not all(b == 37 or (48 <= b <= 57) for b in word):
+                condition = True
+            out.extend(word)
+            continue
+        word_raw = bytearray()
+        state = "bare"
+        cur = ch
+        nl_before = reader.newlines_consumed
+        word_nl = 0
+        truncated_at_hash = False
+        while cur is not None:
+            if state == "bare" and is_word_end(cur):
+                reader.unget(cur)
+                break
+            if state == "bare" and cur == 13:
+                nxt = reader.read()
+                if nxt == 10:
+                    reader.unget(10)
+                    break
+                reader.unget(nxt)
+                if not truncated_at_hash:
+                    word_raw.append(13)
+                cur = reader.read()
+                continue
+            if cur == 10:
+                word_nl += 1
+                ws = bytearray()
+                nxt = reader.read()
+                while nxt is not None and is_space(nxt):
+                    ws.append(nxt)
+                    nxt = reader.read()
+                if nxt == 35:
+                    after = reader.read()
+                    if after is None:
+                        if not truncated_at_hash:
+                            word_raw.append(10)
+                            word_raw.extend(ws)
+                            word_raw.append(35)
+                        break
+                    if after == 0:
+                        if not truncated_at_hash:
+                            if state == "single":
+                                word_raw.extend(b'\'"\\n#"')
+                            elif state == "double":
+                                word_raw.extend(b'\\n#"')
+                            else:
+                                word_raw.extend(b'"\\n#"')
+                            truncated_at_hash = True
+                        cur = reader.read()
+                        continue
+                    if is_protected_hash(after):
+                        if not truncated_at_hash:
+                            word_raw.append(10)
+                            word_raw.extend(ws)
+                            word_raw.append(35)
+                        reader.unget(after)
+                        cur = reader.read()
+                        continue
+                    if not truncated_at_hash:
+                        word_raw.append(10)
+                        word_raw.extend(ws)
+                        word_raw.append(35)
+                        if after != 10:
+                            word_raw.append(after)
+                    if after != 10:
+                        while True:
+                            cc = reader.read()
+                            if cc is None:
+                                cur = None
+                                break
+                            if cc == 10:
+                                cur = 10
+                                break
+                            if not truncated_at_hash:
+                                word_raw.append(cc)
+                    else:
+                        cur = 10
+                    continue
+                if not truncated_at_hash:
+                    word_raw.append(10)
+                    word_raw.extend(ws)
+                cur = nxt
+                continue
+            if state == "bare" and cur == 39:
+                state = "single"
+                if not truncated_at_hash:
+                    word_raw.append(39)
+            elif state == "bare" and cur == 34:
+                state = "double"
+                if not truncated_at_hash:
+                    word_raw.append(34)
+            elif state == "single" and cur == 39:
+                state = "bare"
+                if not truncated_at_hash:
+                    word_raw.append(39)
+            elif state == "double" and cur == 34:
+                state = "bare"
+                if not truncated_at_hash:
+                    word_raw.append(34)
+            elif state != "single" and cur == 92:
+                esc = reader.read()
+                if esc is None:
+                    if not truncated_at_hash:
+                        word_raw.append(92)
+                    break
+                if not truncated_at_hash:
+                    word_raw.extend((92, esc))
+            else:
+                if not truncated_at_hash:
+                    word_raw.append(cur)
+            cur = reader.read()
+        out.extend(word_raw)
+        if truncated_at_hash:
+            total_nl = word_nl + reader.newlines_consumed
+            reader.newlines_consumed = 0
+            if total_nl > 0:
+                out.extend(b"\\\n" * total_nl)
+        else:
+            flush_continuations(out, reader)
+
+
+def rewrite_nul_protects_quoted_hash(kind, payload, setup):
+    if kind == "argv":
+        return payload, setup
+    return rewrite_quoted_hash_bytes(payload), setup
+
+
+def rewrite_escaped_nul_bytes(data, is_cstring):
+    if is_cstring and 0 in data:
+        data = data.split(b"\x00", 1)[0]
+    reader = StreamReader(data, ff_as_eof=False)
+    out = bytearray()
+    condition = False
+    while True:
+        cond = condition
+        condition = False
+        ch = reader.read()
+        flush_continuations(out, reader)
+        if ch is None:
+            return bytes(out)
+        if is_space(ch):
+            out.append(ch)
+            continue
+        if ch == 35:
+            nxt = reader.read()
+            if nxt is None:
+                out.append(35)
+                return bytes(out)
+            if cond and nxt == 123:
+                fmt = bytearray(b"#{")
+                depth = 1
+                failed = False
+                while True:
+                    fc = reader.read()
+                    if fc is None or fc == 10:
+                        failed = True
+                        if fc == 10:
+                            fmt.append(10)
+                        break
+                    if fc == 35:
+                        fc2 = reader.read()
+                        if fc2 is None or fc2 == 10:
+                            failed = True
+                            fmt.append(35)
+                            if fc2 == 10:
+                                fmt.append(10)
+                            break
+                        if fc2 == 123:
+                            depth += 1
+                        fmt.extend((35, fc2))
+                    elif fc == 125:
+                        fmt.append(125)
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    else:
+                        fmt.append(fc)
+                if (not failed) and 0 in fmt:
+                    out.extend(b"''")
+                else:
+                    out.extend(fmt)
+                continue
+            out.extend((35, nxt))
+            if nxt != 10:
+                while True:
+                    cc = reader.read()
+                    if cc is None:
+                        return bytes(out)
+                    out.append(cc)
+                    if cc == 10:
+                        break
+            continue
+        if ch == 13:
+            nxt = reader.read()
+            if nxt == 10:
+                out.extend(b"\r\n")
+                continue
+            reader.unget(nxt)
+        if ch in (10, 59, 123, 125):
+            out.append(ch)
+            continue
+        if ch == 37:
+            word = bytearray([37])
+            while True:
+                b = reader.read()
+                if b is None:
+                    break
+                if is_space(b) or b == 10:
+                    reader.unget(b)
+                    break
+                word.append(b)
+            if not all(b == 37 or (48 <= b <= 57) for b in word):
+                condition = True
+            out.extend(word)
+            continue
+        word_raw = bytearray()
+        prefix_raw = None
+        prefix_state = "bare"
+        prefix_has_content = False
+        prefix_ends_dollar = False
+        state = "bare"
+        last = None
+        cur = ch
+        nl_before = reader.newlines_consumed
+        word_nl = 0
+        nl_at_trunc = 0
+        word_failed = False
+
+        def mark_trunc():
+            nonlocal prefix_raw, prefix_state, nl_at_trunc
+            if prefix_raw is None:
+                prefix_raw = bytearray(word_raw)
+                prefix_state = state
+                nl_at_trunc = word_nl
+
+        while cur is not None:
+            if state == "bare" and is_word_end(cur):
+                reader.unget(cur)
+                break
+            if state == "bare" and cur == 13:
+                nxt = reader.read()
+                if nxt == 10:
+                    reader.unget(10)
+                    break
+                reader.unget(nxt)
+                word_raw.append(13)
+                if prefix_raw is None:
+                    prefix_has_content = True
+                    prefix_ends_dollar = False
+                last = state
+                cur = reader.read()
+                continue
+            if cur == 10:
+                word_nl += 1
+                word_raw.append(10)
+                if prefix_raw is None:
+                    prefix_has_content = True
+                    prefix_ends_dollar = False
+                nxt = reader.read()
+                while nxt is not None and is_space(nxt):
+                    word_raw.append(nxt)
+                    nxt = reader.read()
+                if nxt == 35:
+                    after = reader.read()
+                    if after is None:
+                        word_raw.append(35)
+                        break
+                    if is_protected_hash(after):
+                        reader.unget(after)
+                        cur = 35
+                        continue
+                    word_raw.append(35)
+                    if after != 10:
+                        word_raw.append(after)
+                        while True:
+                            cc = reader.read()
+                            if cc is None:
+                                cur = None
+                                break
+                            if cc == 10:
+                                cur = 10
+                                break
+                            word_raw.append(cc)
+                    else:
+                        cur = 10
+                    continue
+                cur = nxt
+                continue
+            if state == "bare" and cur == 39:
+                state = "single"
+                word_raw.append(39)
+                cur = reader.read()
+                continue
+            if state == "bare" and cur == 34:
+                state = "double"
+                word_raw.append(34)
+                cur = reader.read()
+                continue
+            if state == "single" and cur == 39:
+                state = "bare"
+                word_raw.append(39)
+                cur = reader.read()
+                continue
+            if state == "double" and cur == 34:
+                state = "bare"
+                word_raw.append(34)
+                cur = reader.read()
+                continue
+            if state != "single" and cur == 92:
+                esc = reader.read()
+                if esc is None:
+                    word_raw.append(92)
+                    word_failed = True
+                    break
+                if 48 <= esc <= 51:
+                    o2 = reader.read()
+                    o3 = reader.read() if (o2 is not None and 48 <= o2 <= 55) else None
+                    if o2 is None or not (48 <= o2 <= 55) or o3 is None or not (48 <= o3 <= 55):
+                        word_raw.extend((92, esc))
+                        if o2 is not None:
+                            word_raw.append(o2)
+                        if o3 is not None:
+                            word_raw.append(o3)
+                        word_failed = True
+                        break
+                    val = (esc - 48) * 64 + (o2 - 48) * 8 + (o3 - 48)
+                    if val == 0:
+                        mark_trunc()
+                    elif prefix_raw is None:
+                        prefix_has_content = True
+                        prefix_ends_dollar = False
+                    word_raw.extend((92, esc, o2, o3))
+                elif 52 <= esc <= 55:
+                    word_raw.extend((92, esc))
+                    word_failed = True
+                    break
+                elif esc in (117, 85):
+                    n_dig = 4 if esc == 117 else 8
+                    digs = bytearray()
+                    code = 0
+                    bad = False
+                    for _ in range(n_dig):
+                        d = reader.read()
+                        if d is None or d == 10:
+                            if d == 10:
+                                digs.append(10)
+                            bad = True
+                            break
+                        hv = hex_digit(d)
+                        digs.append(d)
+                        if hv is None:
+                            bad = True
+                            break
+                        code = (code << 4) | hv
+                    if bad:
+                        word_raw.extend((92, esc))
+                        word_raw.extend(digs)
+                        word_failed = True
+                        break
+                    if code == 0:
+                        mark_trunc()
+                    elif prefix_raw is None:
+                        prefix_has_content = True
+                        prefix_ends_dollar = False
+                    word_raw.extend((92, esc))
+                    word_raw.extend(digs)
+                else:
+                    if esc == 0:
+                        mark_trunc()
+                    elif prefix_raw is None:
+                        prefix_has_content = True
+                        prefix_ends_dollar = False
+                    word_raw.extend((92, esc))
+                last = state
+                cur = reader.read()
+                continue
+            if state != "single" and cur == 126 and last != state:
+                word_raw.append(126)
+                while True:
+                    tb = reader.read()
+                    if tb is None:
+                        break
+                    if is_tilde_stop(tb):
+                        reader.unget(tb)
+                        break
+                    word_raw.append(tb)
+                if prefix_raw is None:
+                    prefix_has_content = True
+                    prefix_ends_dollar = False
+                last = state
+                cur = reader.read()
+                continue
+            if state != "single" and cur == 36:
+                v1 = reader.read()
+                if v1 is None:
+                    word_raw.append(36)
+                    word_failed = True
+                    break
+                if v1 == 123:
+                    word_raw.extend(b"${")
+                    while True:
+                        vb = reader.read()
+                        if vb is None:
+                            word_failed = True
+                            break
+                        word_raw.append(vb)
+                        if vb == 125:
+                            break
+                        if not is_var(vb, False):
+                            word_failed = True
+                            break
+                    if word_failed:
+                        break
+                    if prefix_raw is None:
+                        prefix_has_content = True
+                        prefix_ends_dollar = False
+                elif is_var(v1, True):
+                    word_raw.extend((36, v1))
+                    while True:
+                        vb = reader.read()
+                        if vb is None:
+                            break
+                        if not is_var(vb, False):
+                            reader.unget(vb)
+                            break
+                        word_raw.append(vb)
+                    if prefix_raw is None:
+                        prefix_has_content = True
+                        prefix_ends_dollar = False
+                else:
+                    word_raw.append(36)
+                    if prefix_raw is None:
+                        prefix_has_content = True
+                        prefix_ends_dollar = True
+                    reader.unget(v1)
+                last = state
+                cur = reader.read()
+                continue
+            if cur == 0:
+                mark_trunc()
+            elif prefix_raw is None:
+                prefix_has_content = True
+                prefix_ends_dollar = False
+            word_raw.append(cur)
+            last = state
+            cur = reader.read()
+        if prefix_raw is None or word_failed:
+            out.extend(word_raw)
+            flush_continuations(out, reader)
+        else:
+            extra_nl = (word_nl - nl_at_trunc) + reader.newlines_consumed
+            reader.newlines_consumed = 0
+            if not prefix_has_content:
+                out.extend(b"''")
+            else:
+                if prefix_state == "bare" and prefix_ends_dollar and prefix_raw.endswith(b"$"):
+                    prefix_raw[-1:] = b"\\$"
+                out.extend(prefix_raw)
+                if prefix_state == "single":
+                    out.append(39)
+                elif prefix_state == "double":
+                    out.append(34)
+            if extra_nl > 0:
+                out.extend(b"\\\n" * extra_nl)
+
+
+def rewrite_escaped_nul_truncates(kind, payload, setup):
+    new_setup = rewrite_setup_aliases(setup, lambda rhs: rewrite_escaped_nul_bytes(rhs, True))
+    if kind == "argv":
+        return tuple(arg.split(b"\x00", 1)[0] for arg in payload), new_setup
+    return rewrite_escaped_nul_bytes(payload, kind == "string"), new_setup
+
+
+REWRITE_ORDER = (
+    "parse.byte-ff-as-eof",
+    "parse.nul-ends-percent-keyword",
+    "parse.nul-protects-quoted-hash",
+    "parse.unicode-above-max",
+    "parse.escaped-nul-truncates",
+)
+
+REWRITERS = {
+    "parse.byte-ff-as-eof": rewrite_byte_ff_as_eof,
+    "parse.nul-ends-percent-keyword": rewrite_nul_ends_percent_keyword,
+    "parse.nul-protects-quoted-hash": rewrite_nul_protects_quoted_hash,
+    "parse.unicode-above-max": rewrite_unicode_above_max,
+    "parse.escaped-nul-truncates": rewrite_escaped_nul_truncates,
+}
+
+
+def extract_mismatch_commands(mismatch):
+    phase = mismatch.get("phase", "step")
+    if phase not in ("step", "dump", "setup_dump"):
+        return None
+    commands = []
+    setup = mismatch.get("setup")
+    if isinstance(setup, dict) and isinstance(setup.get("commands"), list):
+        for item in setup["commands"]:
+            argv = read_report_argv(item)
+            if argv is None:
+                return None
+            commands.append(argv)
+    prefix = mismatch.get("prefix")
+    if not isinstance(prefix, list):
+        return None
+    for item in prefix:
+        if not isinstance(item, dict) or item.get("kind", "argv") != "argv":
+            return None
+        argv = read_report_argv(item)
+        if argv is None:
+            return None
+        commands.append(argv)
+    if phase in ("dump", "setup_dump"):
+        argv = read_report_argv(mismatch)
+        if argv is None:
+            return None
+        commands.append(argv)
+    return commands
+
+
+def tmux_answer_matches(report_tmux, expected):
+    if not isinstance(report_tmux, dict):
+        return False
+    if report_tmux.get("timeout") or report_tmux.get("notes"):
+        return False
+    if type(report_tmux.get("exit")) is not int or report_tmux["exit"] != expected["exit"]:
+        return False
+    stdout = read_report_bytes(report_tmux.get("stdout"))
+    stderr = read_report_bytes(report_tmux.get("stderr"))
+    return stdout == expected["stdout"] and stderr == expected["stderr"]
+
+
+def library_answer_matches(report_model, expected):
+    if not isinstance(report_model, dict):
+        return False
+    if report_model.get("protocol_error") or report_model.get("outside"):
+        return False
+    if report_model.get("sent") or report_model.get("notes"):
+        return False
+    if type(report_model.get("ok")) is not bool or report_model["ok"] != expected["ok"]:
+        return False
+    raw_lines = report_model.get("lines")
+    if not isinstance(raw_lines, list):
+        return False
+    lines = [read_report_bytes(ln) for ln in raw_lines]
+    if any(ln is None for ln in lines) or lines != expected["lines"]:
+        return False
+    if expected["ok"]:
+        return report_model.get("error") is None
+    err = read_report_bytes(report_model.get("error"))
+    return err == expected["error"]
+
+
+def entry_matches_mismatch(entry, mismatch, model_ans, kind):
+    if "setup" in mismatch:
+        ms = mismatch["setup"]
+        if not isinstance(ms, list) or not all(isinstance(s, str) for s in ms):
+            return False
+        if entry["setup"] != tuple(s.strip() for s in ms):
+            return False
+    if kind == "file":
+        if not entry["reply_ok"] or entry["reply_bytes"] != model_ans["bytes"]:
+            return False
+    else:
+        if entry["reply_ok"] != model_ans["ok"] or entry["reply_bytes"] != model_ans["bytes"]:
+            return False
+    if model_ans["ok"] and model_ans["hidden"] is not None and entry["hidden"] is not None:
+        if entry["hidden"] != model_ans["hidden"]:
+            return False
+    return True
+
+
+def verify_parse_mismatch(mismatch, entries, diff_log, fix_ids, driver):
+    key = extract_parse_mismatch_key(mismatch)
+    if key is None:
+        return None
+    kind, file_name, payload = key
+    model_ans = extract_parse_answer(mismatch.get("model"), kind)
+    tmux_ans = extract_parse_answer(mismatch.get("tmux"), kind)
+    if model_ans is None or tmux_ans is None:
+        return False, "invalid parse answer"
+    candidates = diff_log.get(key)
+    if not candidates:
+        return False, "unlogged mismatch"
+    matching = [entry for entry in candidates if entry_matches_mismatch(entry, mismatch, model_ans, kind)]
+    if not matching:
+        return False, "log entry does not match mismatch setup or payload"
+    last_reason = "unverified"
+    for entry in matching:
+        quirks = entry["quirks"]
+        missing = [q for q in quirks if q not in fix_ids]
+        if missing:
+            last_reason = f"unrecorded quirk: {','.join(missing)}"
+            continue
+        if driver is not None:
+            live_model = driver.query(
+                entry["setup"],
+                entry["request"],
+                kind,
+                need_hidden=(model_ans["hidden"] is not None),
+            )
+            if not parse_answers_equal(live_model, model_ans, kind):
+                last_reason = "library answer differs from driver"
+                continue
+            if live_model["quirks"] != quirks:
+                last_reason = "driver quirks differ from log"
+                continue
+        if all(q in REWRITERS for q in quirks):
+            if driver is None:
+                last_reason = "--driver required to verify rewrite"
+                continue
+            applied = set(quirks)
+            matched_rewrite = False
+            for _ in range(len(REWRITERS)):
+                rewritten_payload = payload
+                rewritten_setup = entry["setup"]
+                for qid in REWRITE_ORDER:
+                    if qid in applied:
+                        rewritten_payload, rewritten_setup = REWRITERS[qid](
+                            kind, rewritten_payload, rewritten_setup
+                        )
+                rewritten_req = build_request_line(kind, file_name, rewritten_payload)
+                rewritten_ans = driver.query(
+                    rewritten_setup,
+                    rewritten_req,
+                    kind,
+                    need_hidden=(tmux_ans["hidden"] is not None),
+                )
+                if parse_answers_equal(rewritten_ans, tmux_ans, kind):
+                    matched_rewrite = True
+                    break
+                discovered = [q for q in rewritten_ans["quirks"] if q not in applied]
+                if not discovered:
+                    break
+                if not all(q in fix_ids and q in REWRITERS for q in discovered):
+                    break
+                applied.update(discovered)
+            if matched_rewrite:
+                return True, ",".join(sorted(applied))
+            last_reason = f"rewritten input did not match tmux for {','.join(sorted(applied))}"
+            continue
+        if len(quirks) != 1:
+            last_reason = f"mixed non-rewritable quirks: {','.join(quirks)}"
+            continue
+        qid = quirks[0]
+        rec_matches = [rec for rec in entries if rec["decision"] == "fix" and rec["id"] == qid]
+        matched_record = False
+        for rec in rec_matches:
+            if record_tmux_matches_parse(tmux_ans, rec["tmux"], kind) and record_library_matches_parse(
+                model_ans, rec["library"], kind
+            ):
+                matched_record = True
+                break
+        if matched_record:
+            return True, qid
+        last_reason = f"answers differ from record {qid}"
+    return False, last_reason
+
+
+def encode_server_client(client):
+    if client is None or client == "-":
+        return "-"
+    if type(client) is int and client >= 0:
+        return str(client)
+    if is_decimal_nat(client):
+        return client
+    return None
+
+
+def encode_server_run(client, argv):
+    c_tok = encode_server_client(client)
+    if c_tok is None:
+        return None
+    parts = ["run", c_tok]
+    parts.extend(encode_hex(arg) for arg in argv)
+    return " ".join(parts)
+
+
+def encode_server_item_requests(item):
+    if not isinstance(item, dict):
+        return ()
+    kind = item.get("kind")
+    if kind is None:
+        if "argv" in item or "argv_hex" in item:
+            kind = "argv"
+        elif "text" in item or "text_hex" in item:
+            kind = "text"
+        elif "pane_id" in item:
+            kind = "alert_activity"
+        else:
+            return ()
+    if kind == "argv":
+        argv = read_report_argv(item)
+        if argv is None:
+            return ()
+        req = encode_server_run(item.get("client", "-"), argv)
+        return (req,) if req is not None else ()
+    if kind == "text":
+        c_tok = encode_server_client(item.get("client", "-"))
+        if c_tok is None:
+            return ()
+        if isinstance(item.get("text_hex"), str):
+            try:
+                raw = bytes.fromhex(item["text_hex"])
+            except ValueError:
+                return ()
+        else:
+            raw = read_report_bytes(item.get("text"))
+            if raw is None:
+                return ()
+        return (f"text {c_tok} {encode_hex(raw)}",)
+    if kind == "alert_activity":
+        pid = item.get("pane_id")
+        if type(pid) is int and pid >= 0:
+            return (f"alert-activity {pid}",)
+        return ()
+    if kind == "alert_bell":
+        pid = item.get("pane_id")
+        if type(pid) is int and pid >= 0:
+            return (f"alert-activity {pid}", f"alert-bell {pid}")
+        return ()
+    return ()
+
+
+def build_server_client_setup_requests(setup, clients):
+    specs = setup.get("client_specs")
+    if not isinstance(specs, list):
+        return []
+    requests = []
+    for idx, cspec in enumerate(specs):
+        if not isinstance(cspec, dict):
+            continue
+        cid = idx
+        if isinstance(clients, list) and idx < len(clients) and isinstance(clients[idx], dict):
+            recorded_id = clients[idx].get("id")
+            if type(recorded_id) is int and recorded_id >= 0:
+                cid = recorded_id
+        sid = cspec.get("session")
+        if isinstance(sid, str):
+            cflags = cspec.get("flags", "no-output")
+            if isinstance(cflags, str):
+                attach = [b"attach-session", b"-E", b"-t", sid.encode("utf-8"), b"-f", cflags.encode("ascii")]
+                req = encode_server_run(cid, attach)
+                if req is not None:
+                    requests.append(req)
+        sz = cspec.get("size")
+        if isinstance(sz, list) and len(sz) == 2 and all(type(x) is int for x in sz):
+            rcmd = [b"refresh-client", b"-C", f"{sz[0]}x{sz[1]}".encode("ascii")]
+            req = encode_server_run(cid, rcmd)
+            if req is not None:
+                requests.append(req)
+    return requests
+
+
+def collect_server_allowed_requests(mismatch, setup, phase):
+    allowed = {
+        encode_server_run("-", [b"set-option", b"-s", b"exit-empty", b"off"]),
+        encode_server_run("-", [b"set-option", b"-g", b"automatic-rename", b"off"]),
+    }
+    setup_reqs = []
+    raw_setup_cmds = setup.get("commands")
+    if isinstance(raw_setup_cmds, list):
+        for item in raw_setup_cmds:
+            argv = read_report_argv(item)
+            if argv is None:
+                return None
+            req = encode_server_run("-", argv)
+            if req is not None:
+                setup_reqs.append(req)
+    client_reqs = build_server_client_setup_requests(setup, mismatch.get("clients"))
+    cur_reqs = encode_server_item_requests(mismatch)
+    if phase == "setup":
+        ordered = setup_reqs + client_reqs
+        if cur_reqs and cur_reqs[0] in ordered:
+            stop = ordered.index(cur_reqs[0])
+            allowed.update(ordered[: stop + 1])
+        else:
+            allowed.update(cur_reqs)
+        return allowed
+    allowed.update(setup_reqs)
+    allowed.update(client_reqs)
+    if phase == "setup_dump":
+        allowed.update(cur_reqs)
+        return allowed
+    step_index = mismatch.get("step_index")
+    if type(step_index) is not int or step_index < 0:
+        return None
+    prefix = mismatch.get("prefix")
+    if not isinstance(prefix, list):
+        return None
+    for item in prefix:
+        if not isinstance(item, dict):
+            return None
+        item_idx = item.get("step_index")
+        if type(item_idx) is not int or item_idx < 0:
+            return None
+        if item_idx <= step_index:
+            allowed.update(encode_server_item_requests(item))
+    if phase in ("step", "dump"):
+        allowed.update(cur_reqs)
+    return allowed
+
+
+def verify_server_mismatch(mismatch, diff_log, fix_ids):
+    setup = mismatch.get("setup")
+    if not isinstance(setup, dict) or "cwd" not in setup:
+        return None
+    if mismatch.get("outside"):
+        return False, "outside"
+    model = mismatch.get("model")
+    if not isinstance(model, dict) or model.get("outside") or model.get("protocol_error"):
+        return False, "unrecorded"
+    tmux = mismatch.get("tmux")
+    if isinstance(tmux, dict) and tmux.get("timeout"):
+        return False, "timeout"
+    phase = mismatch.get("phase")
+    if phase not in ("setup", "setup_dump", "step", "dump", "notes"):
+        return False, "unrecorded"
+    cwd_raw = setup.get("cwd")
+    home_raw = setup.get("home")
+    if not isinstance(cwd_raw, str) or not cwd_raw:
+        return False, "unrecorded"
+    if home_raw is not None and not isinstance(home_raw, str):
+        return False, "unrecorded"
+    cwd_bytes = cwd_raw.encode("utf-8")
+    home_bytes = None if home_raw is None else home_raw.encode("utf-8")
+    seq_key = (cwd_bytes, home_bytes)
+    if seq_key in diff_log["server_consumed"]:
+        return False, "duplicate sequence log"
+    allowed = collect_server_allowed_requests(mismatch, setup, phase)
+    if allowed is None:
+        return False, "unrecorded"
+    seq_entries = diff_log["server"].get(seq_key, [])
+    matched = [entry for entry in seq_entries if entry["request"] in allowed]
+    if not matched:
+        return False, "unlogged mismatch"
+    quirks = sorted({q for entry in matched for q in entry["quirks"]})
+    missing = [q for q in quirks if q not in fix_ids]
+    if missing:
+        return False, f"unrecorded quirk: {','.join(missing)}"
+    diff_log["server_consumed"].add(seq_key)
+    return True, ",".join(quirks)
+
+
+def classify_mismatch(mismatch, entries, diff_log, fix_ids, driver):
+    model = mismatch.get("model")
+    if isinstance(model, dict) and model.get("protocol_error"):
+        return False, "protocol_error"
+    if diff_log is not None:
+        parse_result = verify_parse_mismatch(mismatch, entries, diff_log["parse"], fix_ids, driver)
+        if parse_result is not None:
+            return parse_result
+    commands = extract_mismatch_commands(mismatch)
+    if commands is not None:
+        cmd_matches = []
+        for entry in entries:
+            if entry["decision"] != "fix":
+                continue
+            if entry["tmux"] is None or entry["library"] is None:
+                continue
+            if commands != entry["commands"]:
+                continue
+            tmux_ok = tmux_answer_matches(mismatch.get("tmux"), entry["tmux"])
+            lib_ok = library_answer_matches(mismatch.get("model"), entry["library"])
+            if tmux_ok and lib_ok:
+                return True, entry["id"]
+            cmd_matches.append((entry["id"], tmux_ok, lib_ok))
+        if cmd_matches:
+            entry_id, tmux_ok, lib_ok = cmd_matches[0]
+            if not tmux_ok and not lib_ok:
+                return False, f"tmux and library answers differ from {entry_id}"
+            if not tmux_ok:
+                return False, f"tmux answer differs from {entry_id}"
+            return False, f"library answer differs from {entry_id}"
+    if diff_log is not None:
+        server_result = verify_server_mismatch(mismatch, diff_log, fix_ids)
+        if server_result is not None:
+            return server_result
+    return False, "unrecorded"
+
+
+SERVER_EXIT_STDERR = b"server exited unexpectedly"
+SERVER_COMMAND_VERBS = ("run", "text", "alert-activity", "alert-bell", "alert-tick", "disconnect", "event")
+REPLAY_ENV = {
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8",
+    "TERM": "xterm-256color",
+    "PATH": "/usr/local/bin:/usr/bin:/bin",
+}
+
+
+def encode_env(env):
+    return " ".join(encode_hex(f"{k}={v}".encode("utf-8")) for k, v in sorted(env.items()))
+
+
+def encode_server_step(item):
+    lines = []
+    for f in item.get("files") or []:
+        if not isinstance(f, dict):
+            return None
+        path = read_report_bytes(f.get("path"))
+        contents = read_report_bytes(f.get("contents"))
+        if path is None or contents is None:
+            return None
+        lines.append(f"file {encode_hex(path)} {encode_hex(contents)}")
+    requests = encode_server_item_requests(item)
+    if not requests:
+        return None
+    return lines + list(requests)
+
+
+def build_server_gone_requests(item):
+    setup = item.get("setup")
+    prefix = item.get("prefix")
+    if not isinstance(setup, dict) or not isinstance(prefix, list) or not prefix:
+        return None
+    cwd = setup.get("cwd")
+    home = setup.get("home")
+    shell = setup.get("shell") or "/bin/sh"
+    editor = setup.get("editor")
+    if not all(isinstance(x, str) for x in (cwd, home, shell)) or not isinstance(editor, (str, type(None))):
+        return None
+    base_env = {**REPLAY_ENV, "HOME": home, "SHELL": shell}
+    editor_tok = "none" if editor is None else encode_hex(editor.encode("utf-8"))
+    lines = [
+        f"reset {encode_hex(shell.encode('utf-8'))} {editor_tok}",
+        f"caller - {encode_hex(cwd.encode('utf-8'))} {encode_hex(home.encode('utf-8'))}",
+        f"caller-env - {encode_env({**base_env, **(setup.get('cli_env_extra') or {})})}",
+        "notes on",
+        encode_server_run("-", [b"set-option", b"-s", b"exit-empty", b"off"]),
+        encode_server_run("-", [b"set-option", b"-g", b"automatic-rename", b"off"]),
+    ]
+    for cmd in setup.get("commands") or []:
+        argv = read_report_argv(cmd)
+        if argv is None:
+            return None
+        lines.append(encode_server_run("-", argv))
+    specs = setup.get("client_specs") or []
+    clients = item.get("clients") or []
+    if not isinstance(specs, list) or not isinstance(clients, list) or len(clients) < len(specs):
+        return None
+    for idx, (spec, client) in enumerate(zip(specs, clients)):
+        if not isinstance(spec, dict) or not isinstance(client, dict):
+            return None
+        name = client.get("name")
+        ccwd = client.get("cwd")
+        session = spec.get("session")
+        if not all(isinstance(x, str) for x in (name, ccwd, session)):
+            return None
+        verb = "client" if client.get("utf8", True) else "client-bytes"
+        flags = spec.get("flags", "no-output").encode("ascii")
+        lines.append(f"{verb} {encode_hex(name.encode('utf-8'))} -")
+        lines.append(f"caller {idx} {encode_hex(ccwd.encode('utf-8'))} {encode_hex(home.encode('utf-8'))}")
+        lines.append(f"caller-env {idx} {encode_env({**base_env, **(client.get('env_extra') or {})})}")
+        lines.append(encode_server_run(idx, [b"attach-session", b"-E", b"-t", session.encode("utf-8"), b"-f", flags]))
+    for idx, spec in enumerate(specs):
+        size = spec.get("size")
+        if isinstance(size, list) and len(size) == 2 and all(type(x) is int for x in size):
+            lines.append(encode_server_run(idx, [b"refresh-client", b"-C", f"{size[0]}x{size[1]}".encode("ascii")]))
+    for step in prefix[:-1]:
+        step_lines = encode_server_step(step) if isinstance(step, dict) else None
+        if step_lines is None:
+            return None
+        lines.extend(step_lines)
+    final = encode_server_step(prefix[-1]) if isinstance(prefix[-1], dict) else None
+    if final is None:
+        return None
+    return lines, final
+
+
+def exchange_server_line(proc, line):
+    proc.stdin.write(line + "\n")
+    proc.stdin.flush()
+    first = proc.stdout.readline()
+    if not first:
+        return None
+    first = first.rstrip("\r\n")
+    if line.split(" ", 1)[0] in SERVER_COMMAND_VERBS and first.startswith(("ok ", "error ")):
+        while True:
+            more = proc.stdout.readline()
+            if not more:
+                return None
+            if more.rstrip("\r\n") == ".":
+                break
+    return first
+
+
+def read_logged_quirks(path, offset):
+    try:
+        with path.open("rb") as fh:
+            fh.seek(offset)
+            chunk = fh.read()
+    except OSError:
+        return set()
+    quirks = set()
+    for raw_line in chunk.decode("utf-8", errors="replace").splitlines():
+        try:
+            entry = json.loads(raw_line)
+        except ValueError:
+            continue
+        found = entry.get("quirks") if isinstance(entry, dict) else None
+        if isinstance(found, list):
+            quirks.update(q for q in found if isinstance(q, str) and q)
+    return quirks
+
+
+def replay_server_gone(item, driver_exe):
+    requests = build_server_gone_requests(item)
+    if requests is None:
+        return None
+    setup_lines, final_lines = requests
+    with tempfile.TemporaryDirectory(prefix="sort-mismatches-gone-") as tmp:
+        log_path = Path(tmp) / "differences.jsonl"
+        env = {**os.environ, "MUX_DIFFERENCES_LOG": str(log_path)}
+        try:
+            proc = subprocess.Popen(
+                [str(driver_exe)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="ascii",
+                bufsize=1,
+                env=env,
+            )
+        except OSError as exc:
+            raise InputError(f"cannot start server driver {driver_exe}: {exc}") from exc
+        try:
+            for line in setup_lines:
+                if exchange_server_line(proc, line) is None:
+                    return None
+            offset = log_path.stat().st_size if log_path.exists() else 0
+            answer = None
+            for line in final_lines:
+                answer = exchange_server_line(proc, line)
+                if answer is None:
+                    return None
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        if not answer.startswith(("ok ", "error ")):
+            return None
+        return read_logged_quirks(log_path, offset)
+
+
+def verify_server_gone(item, entries, driver_exe):
+    if item.get("phase") != "step":
+        return False, "server_gone"
+    quirks = replay_server_gone(item, driver_exe)
+    if quirks is None:
+        return False, "server_gone: cannot replay"
+    exit_fixes = {
+        entry["id"]
+        for entry in entries
+        if entry["decision"] == "fix"
+        and entry["tmux"] is not None
+        and entry["tmux"]["stderr"].rstrip(b"\n") == SERVER_EXIT_STDERR
+    }
+    named = sorted(quirks & exit_fixes)
+    if named:
+        return True, f"server_gone {','.join(named)}"
+    return False, "server_gone: no recorded fix names this exit"
+
+
+def mismatch_label(item):
+    source = item.get("source")
+    if source:
+        return str(source)
+    if "index" in item:
+        return f"index={item['index']}"
+    return "unknown"
+
+
+def report_compared_count(report, report_path):
+    if "steps_compared" in report:
+        value = report["steps_compared"]
+        if type(value) is not int or value < 0:
+            raise InputError(f"{report_path}: invalid 'steps_compared'")
+        return value
+    if "compared" in report:
+        value = report["compared"]
+        if type(value) is not int or value < 0:
+            raise InputError(f"{report_path}: invalid 'compared'")
+        return value
+    return 0
+
+
+def format_location(report_path, label, item):
+    if "step_index" in item:
+        return f"{report_path}:{label} step {item['step_index']}"
+    return f"{report_path}:{label}"
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=USAGE_DESCRIPTION,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("reports", nargs="+", metavar="REPORT")
+    parser.add_argument("--record", action="append", required=True, metavar="FILE")
+    parser.add_argument("--differences-log", metavar="FILE")
+    parser.add_argument("--driver", metavar="PATH")
+    parser.add_argument("--server-driver", metavar="PATH")
+    args = parser.parse_args()
+
+    driver = DriverProcess(args.driver) if args.driver is not None else None
+    try:
+        entries = []
+        for record_arg in args.record:
+            entries.extend(load_record(Path(record_arg)))
+        fix_ids = {entry["id"] for entry in entries if entry["decision"] == "fix"}
+        diff_log = (
+            load_differences_log(Path(args.differences_log))
+            if args.differences_log is not None
+            else None
+        )
+
+        total_compared = 0
+        recorded_fixes = 0
+        failures = 0
+
+        for report_arg in args.reports:
+            report_path = Path(report_arg)
+            try:
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise InputError(f"cannot load report {report_path}: {exc}") from exc
+            if not isinstance(report, dict) or not isinstance(report.get("mismatches"), list):
+                raise InputError(f"{report_path}: expected object with 'mismatches' list")
+
+            total_compared += report_compared_count(report, report_path)
+
+            for mismatch in report["mismatches"]:
+                if not isinstance(mismatch, dict):
+                    raise InputError(f"{report_path}: mismatch entry must be an object")
+                label = mismatch_label(mismatch)
+                loc = format_location(report_path, label, mismatch)
+                is_fix, detail = classify_mismatch(mismatch, entries, diff_log, fix_ids, driver)
+                if is_fix:
+                    recorded_fixes += 1
+                    print(f"FIX {loc} {detail}")
+                else:
+                    failures += 1
+                    print(f"FAIL {loc} {detail}")
+
+            for key in ("invariants", "server_gone"):
+                extra = report.get(key, [])
+                if not isinstance(extra, list):
+                    raise InputError(f"{report_path}: '{key}' must be a list")
+                for item in extra:
+                    label = mismatch_label(item) if isinstance(item, dict) else "unknown"
+                    loc = format_location(report_path, label, item) if isinstance(item, dict) else f"{report_path}:{label}"
+                    if key == "server_gone" and args.server_driver is not None and isinstance(item, dict):
+                        is_fix, detail = verify_server_gone(item, entries, args.server_driver)
+                        if is_fix:
+                            recorded_fixes += 1
+                            print(f"FIX {loc} {detail}")
+                            continue
+                        failures += 1
+                        print(f"FAIL {loc} {detail}")
+                        continue
+                    failures += 1
+                    print(f"FAIL {loc} {key}")
+
+        print(f"totals: {total_compared} compared, {recorded_fixes} recorded fixes, {failures} failures")
+        return 0 if failures == 0 else 1
+    except InputError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        if driver is not None:
+            driver.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

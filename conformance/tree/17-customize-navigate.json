@@ -1,0 +1,28 @@
+{
+  "chooser": "customize",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "j"},
+    {"kind": "key", "key": "j"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "G"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Up"},
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "g"},
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "j"},
+    {"kind": "key", "key": "j"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

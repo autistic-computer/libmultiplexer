@@ -1,0 +1,16 @@
+{
+  "chooser": "tree-sessions",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "w1", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "gamma", "-n", "w2", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "status-interval", "0"]
+  ],
+  "actions": [
+    {"kind": "command", "argv": ["send-keys", "-t", "alpha:0.0", "t"]},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "t"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

@@ -1,0 +1,13 @@
+size: 80 24
+setup: set-option -g mouse on
+bind: -T root MouseDown1Pane down1
+bind: -T root MouseUp1Pane up1
+bind: -T root SecondClick1Pane second1
+bind: -T root DoubleClick1Pane double1
+bind: -T root TripleClick1Pane triple1
+mouse: down 1 10 5
+mouse: up 1 10 5
+wait: 40
+mouse: down 1 10 5
+mouse: up 1 10 5
+wait: 650

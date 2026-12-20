@@ -1,0 +1,682 @@
+#!/usr/bin/env python3
+import argparse
+import collections
+import json
+import sys
+
+ACTIVE = "find.active-session-unset"
+PARTIAL = "find.canfail-partial-state"
+ACTIVE_TARGETS = {b"@", b"{active}", b"{current}"}
+PROBE_REQUEST = {
+    "session": ("session", 0),
+    "window": ("window", 0),
+    "pane": ("pane", 0),
+    "canfail": ("pane", 64),
+    "window_index": ("window", 4),
+    "default_marked": ("pane", 8),
+}
+VALID_KINDS = {"session", "window", "pane"}
+ACTIVE_FACT_KEYS = {"client_session", "current_index", "current_window", "active_pane"}
+PARTIAL_FACT_KEYS = {
+    "scope",
+    "session",
+    "link_index",
+    "window",
+    "session_current_index",
+    "session_current_window",
+    "foreign_pane",
+    "foreign_window",
+    "pane_part_hex",
+}
+
+
+class CheckError(Exception):
+    pass
+
+
+def is_nonneg_int(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def parse_tagged_id(value, prefix):
+    if not isinstance(value, str) or not value.startswith(prefix):
+        return None
+    rest = value[len(prefix) :]
+    if not rest or not rest.isdigit():
+        return None
+    return int(rest)
+
+
+def parse_strtonum(raw, low, high):
+    idx = 0
+    while idx < len(raw) and (raw[idx] == 32 or 9 <= raw[idx] <= 13):
+        idx += 1
+    if idx >= len(raw):
+        return None
+    trimmed = raw[idx:]
+    negative = False
+    if trimmed.startswith(b"-"):
+        negative = True
+        digits = trimmed[1:]
+    elif trimmed.startswith(b"+"):
+        digits = trimmed[1:]
+    else:
+        digits = trimmed
+    if not digits or not all(48 <= b <= 57 for b in digits):
+        return None
+    val = int(digits.decode("ascii"))
+    if negative:
+        val = -val
+    if low <= val <= high:
+        return val
+    return None
+
+
+def parse_session_link_ref(text):
+    if ":" not in text:
+        return None
+    s_part, i_part = text.split(":", 1)
+    sid = parse_tagged_id(s_part, "$")
+    if sid is None or not i_part.isdigit():
+        return None
+    return sid, int(i_part)
+
+
+def parse_mark_ref(text):
+    if ":" not in text:
+        return None
+    s_part, rest = text.split(":", 1)
+    if "." not in rest:
+        return None
+    i_part, p_part = rest.split(".", 1)
+    sid = parse_tagged_id(s_part, "$")
+    pid = parse_tagged_id(p_part, "%")
+    if sid is None or pid is None or not i_part.isdigit():
+        return None
+    return sid, int(i_part), pid
+
+
+def replay_setup(setup, current):
+    if not isinstance(setup, list):
+        return None
+    sessions = {}
+    windows = {}
+    pane_window = {}
+    marked = None
+    next_sid = 0
+    next_wid = 0
+    next_pid = 0
+    for cmd in setup:
+        if not isinstance(cmd, list) or not cmd or not all(isinstance(t, str) for t in cmd):
+            return None
+        op = cmd[0]
+        if op == "new-session":
+            if len(cmd) != 10 or cmd[1] != "-d" or cmd[2] != "-s" or cmd[4] != "-n":
+                return None
+            sid = next_sid
+            wid = next_wid
+            pid = next_pid
+            next_sid += 1
+            next_wid += 1
+            next_pid += 1
+            sessions[sid] = {
+                "name": cmd[3],
+                "links": {0: wid},
+                "current": 0,
+            }
+            windows[wid] = {
+                "name": cmd[5],
+                "pane_base_index": 0,
+                "border_status": "off",
+                "panes": [pid],
+                "active": pid,
+            }
+            pane_window[pid] = wid
+        elif op == "move-window":
+            if len(cmd) != 6 or cmd[1] != "-d" or cmd[2] != "-s" or cmd[4] != "-t":
+                return None
+            src = parse_session_link_ref(cmd[3])
+            dst = parse_session_link_ref(cmd[5])
+            if src is None or dst is None or src[0] != dst[0]:
+                return None
+            sess = sessions.get(src[0])
+            if sess is None or src[1] not in sess["links"]:
+                return None
+            wid = sess["links"].pop(src[1])
+            sess["links"][dst[1]] = wid
+            if sess["current"] == src[1]:
+                sess["current"] = dst[1]
+        elif op == "new-window":
+            if len(cmd) != 6 or cmd[1] != "-d" or cmd[2] != "-t" or cmd[4] != "-n":
+                return None
+            dst = parse_session_link_ref(cmd[3])
+            if dst is None or dst[0] not in sessions:
+                return None
+            wid = next_wid
+            pid = next_pid
+            next_wid += 1
+            next_pid += 1
+            sessions[dst[0]]["links"][dst[1]] = wid
+            windows[wid] = {
+                "name": cmd[5],
+                "pane_base_index": 0,
+                "border_status": "off",
+                "panes": [pid],
+                "active": pid,
+            }
+            pane_window[pid] = wid
+        elif op == "link-window":
+            if len(cmd) != 6 or cmd[1] != "-d" or cmd[2] != "-s" or cmd[4] != "-t":
+                return None
+            src = parse_session_link_ref(cmd[3])
+            dst = parse_session_link_ref(cmd[5])
+            if src is None or dst is None:
+                return None
+            src_sess = sessions.get(src[0])
+            dst_sess = sessions.get(dst[0])
+            if src_sess is None or dst_sess is None or src[1] not in src_sess["links"]:
+                return None
+            dst_sess["links"][dst[1]] = src_sess["links"][src[1]]
+        elif op == "set-option":
+            if len(cmd) != 5 or cmd[1] != "-t":
+                return None
+        elif op == "set-window-option":
+            if len(cmd) != 5 or cmd[1] != "-t":
+                return None
+            ref = parse_session_link_ref(cmd[2])
+            if ref is None or ref[0] not in sessions or ref[1] not in sessions[ref[0]]["links"]:
+                return None
+            wid = sessions[ref[0]]["links"][ref[1]]
+            if cmd[3] == "pane-base-index":
+                if not cmd[4].isdigit():
+                    return None
+                windows[wid]["pane_base_index"] = int(cmd[4])
+            elif cmd[3] == "pane-border-status":
+                if cmd[4] not in ("off", "top", "bottom"):
+                    return None
+                windows[wid]["border_status"] = cmd[4]
+            else:
+                return None
+        elif op == "split-window":
+            if len(cmd) not in (5, 6) or cmd[1] != "-d" or cmd[-2] != "-t":
+                return None
+            target_pid = parse_tagged_id(cmd[-1], "%")
+            if target_pid is None or target_pid not in pane_window:
+                return None
+            wid = pane_window[target_pid]
+            pid = next_pid
+            next_pid += 1
+            windows[wid]["panes"].append(pid)
+            pane_window[pid] = wid
+        elif op == "select-pane":
+            if len(cmd) == 3 and cmd[1] == "-t":
+                pid = parse_tagged_id(cmd[2], "%")
+                if pid is None or pid not in pane_window:
+                    return None
+                windows[pane_window[pid]]["active"] = pid
+            elif len(cmd) == 4 and cmd[1] == "-m" and cmd[2] == "-t":
+                ref = parse_mark_ref(cmd[3])
+                if ref is None:
+                    return None
+                marked = ref
+            else:
+                return None
+        elif op == "select-window":
+            if len(cmd) != 3 or cmd[1] != "-t":
+                return None
+            ref = parse_session_link_ref(cmd[2])
+            if ref is None or ref[0] not in sessions or ref[1] not in sessions[ref[0]]["links"]:
+                return None
+            sessions[ref[0]]["current"] = ref[1]
+        else:
+            return None
+    if current is None:
+        client = None
+    else:
+        cid = parse_tagged_id(current, "$")
+        if cid is None or cid not in sessions:
+            return None
+        client = f"${cid}"
+    return {
+        "client": client,
+        "marked": marked,
+        "sessions": {
+            f"${sid}": {
+                "name": s["name"],
+                "current": s["current"],
+                "links": {idx: f"@{wid}" for idx, wid in sorted(s["links"].items())},
+            }
+            for sid, s in sorted(sessions.items())
+        },
+        "windows": {
+            f"@{wid}": {
+                "name": w["name"],
+                "pane_base_index": w["pane_base_index"],
+                "border_status": w["border_status"],
+                "active": f"%{w['active']}",
+                "panes": [f"%{pid}" for pid in sorted(w["panes"])],
+            }
+            for wid, w in sorted(windows.items())
+        },
+        "pane_window": {f"%{pid}": f"@{wid}" for pid, wid in pane_window.items()},
+        "raw_sessions": sessions,
+        "raw_windows": windows,
+    }
+
+
+def state_signature(state):
+    client = state["client"] if state["client"] is not None else "-"
+    mark = state["marked"]
+    mark_str = "-" if mark is None else f"${mark[0]}:{mark[1]}:%{mark[2]}"
+    s_parts = []
+    for sid, s in sorted(state["raw_sessions"].items()):
+        links_str = ",".join(f"{idx}@{wid}" for idx, wid in sorted(s["links"].items()))
+        s_parts.append(f"${sid}:{s['current']}:[{links_str}]")
+    w_parts = []
+    for wid, w in sorted(state["raw_windows"].items()):
+        panes_str = ",".join(f"%{pid}" for pid in sorted(w["panes"]))
+        w_parts.append(
+            f"@{wid}:{w['pane_base_index']}:{w['border_status']}:%{w['active']}:[{panes_str}]"
+        )
+    return f"c={client}|m={mark_str}|s={','.join(s_parts)}|w={','.join(w_parts)}"
+
+
+def valid_target_token(tok):
+    if not isinstance(tok, str) or not tok:
+        return False
+    if tok in ("none", "-"):
+        return True
+    if len(tok) % 2 != 0 or tok != tok.lower():
+        return False
+    try:
+        bytes.fromhex(tok)
+    except ValueError:
+        return False
+    return True
+
+
+def read_log(path):
+    by_sig = collections.defaultdict(collections.deque)
+    by_ord = collections.defaultdict(collections.deque)
+    with open(path, encoding="utf-8") as handle:
+        for line_no, raw_line in enumerate(handle, start=1):
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            try:
+                entry = json.loads(stripped)
+            except ValueError as exc:
+                raise CheckError(f"{path}:{line_no}: invalid JSON: {exc}") from exc
+            if not isinstance(entry, dict):
+                raise CheckError(f"{path}:{line_no}: log entry must be an object")
+            state = entry.get("state")
+            state_sig = entry.get("state_sig")
+            kind = entry.get("kind")
+            flags = entry.get("flags")
+            target = entry.get("target")
+            quirks = entry.get("quirks")
+            facts = entry.get("facts")
+            if not is_nonneg_int(state):
+                raise CheckError(f"{path}:{line_no}: invalid state ordinal")
+            if not isinstance(state_sig, str) or not state_sig:
+                raise CheckError(f"{path}:{line_no}: invalid state_sig")
+            if kind not in VALID_KINDS:
+                raise CheckError(f"{path}:{line_no}: invalid kind {kind!r}")
+            if not is_nonneg_int(flags):
+                raise CheckError(f"{path}:{line_no}: invalid flags")
+            if not valid_target_token(target):
+                raise CheckError(f"{path}:{line_no}: invalid target token {target!r}")
+            if not isinstance(quirks, list) or not quirks or not all(isinstance(q, str) for q in quirks):
+                raise CheckError(f"{path}:{line_no}: invalid quirks list")
+            if not isinstance(facts, dict):
+                raise CheckError(f"{path}:{line_no}: invalid facts object")
+            record = {
+                "seq": line_no,
+                "state": state,
+                "state_sig": state_sig,
+                "kind": kind,
+                "flags": flags,
+                "target": target,
+                "quirks": quirks,
+                "facts": facts,
+            }
+            by_sig[(state_sig, kind, flags, target)].append(record)
+            by_ord[(state, kind, flags, target)].append(record)
+    return {"by_sig": by_sig, "by_ord": by_ord, "consumed": set(), "state_binding": {}}
+
+
+def parse_mismatch_target(mismatch):
+    target = mismatch.get("target")
+    if target is None:
+        return "none", None
+    if not isinstance(target, dict):
+        return None, None
+    hex_str = target.get("hex")
+    text = target.get("text")
+    if not isinstance(hex_str, str) or not isinstance(text, str):
+        return None, None
+    try:
+        raw = bytes.fromhex(hex_str)
+    except ValueError:
+        return None, None
+    if raw.decode("utf-8", "replace") != text:
+        return None, None
+    tok = "-" if not raw else raw.hex()
+    return tok, raw
+
+
+def split_target_parts(target_bytes):
+    if b":" in target_bytes:
+        session_part, tail = target_bytes.split(b":", 1)
+        if b"." not in tail:
+            return None
+        window_part, pane_part = tail.split(b".", 1)
+        return session_part, window_part, pane_part
+    if b"." in target_bytes:
+        window_part, pane_part = target_bytes.split(b".", 1)
+        return None, window_part, pane_part
+    return None
+
+
+def part_nonempty(part, strip_exact):
+    if part is None:
+        return False
+    if strip_exact and part.startswith(b"="):
+        part = part[1:]
+    return len(part) > 0
+
+
+def consume_log_entry(log, state_index, sig, req_kind, req_flags, target_tok):
+    consumed = log["consumed"]
+    binding = log["state_binding"]
+    if sig is not None:
+        queue = log["by_sig"].get((sig, req_kind, req_flags, target_tok))
+        if not queue:
+            return None
+        while queue:
+            entry = queue[0]
+            if entry["seq"] in consumed:
+                queue.popleft()
+                continue
+            if state_index is not None and entry["state"] > state_index:
+                return None
+            if state_index is not None:
+                prev = binding.get(state_index)
+                cur = (entry["state"], entry["state_sig"])
+                if prev is not None and prev != cur:
+                    return None
+                binding[state_index] = cur
+            queue.popleft()
+            consumed.add(entry["seq"])
+            return entry
+        return None
+    if state_index is None:
+        return None
+    queue = log["by_ord"].get((state_index, req_kind, req_flags, target_tok))
+    if not queue:
+        return None
+    while queue:
+        entry = queue[0]
+        if entry["seq"] in consumed:
+            queue.popleft()
+            continue
+        prev = binding.get(state_index)
+        cur = (entry["state"], entry["state_sig"])
+        if prev is not None and prev != cur:
+            return None
+        binding[state_index] = cur
+        queue.popleft()
+        consumed.add(entry["seq"])
+        return entry
+    return None
+
+
+def verify_active_fix(mismatch, target_bytes, entry, setup_state):
+    if mismatch.get("probe_kind") not in ("pane", "canfail"):
+        return False
+    if target_bytes not in ACTIVE_TARGETS:
+        return False
+    if entry["quirks"] != [ACTIVE]:
+        return False
+    facts = entry["facts"]
+    if set(facts.keys()) != ACTIVE_FACT_KEYS:
+        return False
+    client_session = facts["client_session"]
+    current_index = facts["current_index"]
+    current_window = facts["current_window"]
+    active_pane = facts["active_pane"]
+    if (
+        parse_tagged_id(client_session, "$") is None
+        or not is_nonneg_int(current_index)
+        or parse_tagged_id(current_window, "@") is None
+        or parse_tagged_id(active_pane, "%") is None
+    ):
+        return False
+    if mismatch.get("current") != client_session:
+        return False
+    if setup_state is not None:
+        if setup_state["client"] != client_session:
+            return False
+        sess = setup_state["sessions"].get(client_session)
+        if sess is None or sess["current"] != current_index:
+            return False
+        if sess["links"].get(current_index) != current_window:
+            return False
+        win = setup_state["windows"].get(current_window)
+        if win is None or win["active"] != active_pane:
+            return False
+    expected_tmux = {
+        "ok": True,
+        "session": None,
+        "window": current_window,
+        "index": current_index,
+        "pane": active_pane,
+    }
+    expected_model = {
+        "kind": "found",
+        "s": client_session,
+        "link": f"{client_session}:{current_index}",
+        "w": current_window,
+        "p": active_pane,
+        "idx": -1,
+    }
+    return mismatch.get("tmux") == expected_tmux and mismatch.get("model") == expected_model
+
+
+def verify_partial_fix(mismatch, target_bytes, entry, setup_state):
+    if mismatch.get("probe_kind") != "canfail":
+        return False
+    if target_bytes is None:
+        return False
+    if entry["quirks"] != [PARTIAL]:
+        return False
+    facts = entry["facts"]
+    if set(facts.keys()) != PARTIAL_FACT_KEYS:
+        return False
+    scope = facts["scope"]
+    session = facts["session"]
+    link_index = facts["link_index"]
+    window = facts["window"]
+    cur_index = facts["session_current_index"]
+    cur_window = facts["session_current_window"]
+    foreign_pane = facts["foreign_pane"]
+    foreign_window = facts["foreign_window"]
+    pane_part_hex = facts["pane_part_hex"]
+    if scope not in ("window", "session"):
+        return False
+    if (
+        parse_tagged_id(session, "$") is None
+        or not is_nonneg_int(cur_index)
+        or parse_tagged_id(cur_window, "@") is None
+        or parse_tagged_id(foreign_pane, "%") is None
+        or parse_tagged_id(foreign_window, "@") is None
+        or not isinstance(pane_part_hex, str)
+        or not pane_part_hex
+    ):
+        return False
+    try:
+        pane_part_bytes = bytes.fromhex(pane_part_hex)
+    except ValueError:
+        return False
+    if pane_part_bytes.hex() != pane_part_hex:
+        return False
+    split = split_target_parts(target_bytes)
+    if split is None:
+        return False
+    session_part, window_part, extracted_pane = split
+    if extracted_pane != pane_part_bytes:
+        return False
+    if not pane_part_bytes.startswith(b"%"):
+        return False
+    parsed_pane_num = parse_strtonum(pane_part_bytes[1:], 0, 4294967295)
+    if parsed_pane_num != parse_tagged_id(foreign_pane, "%"):
+        return False
+    if scope == "window":
+        if not part_nonempty(window_part, True):
+            return False
+        if not is_nonneg_int(link_index) or parse_tagged_id(window, "@") is None:
+            return False
+        if window == foreign_window:
+            return False
+    else:
+        if not part_nonempty(session_part, True) or part_nonempty(window_part, True):
+            return False
+        if link_index is not None or window is not None:
+            return False
+    if setup_state is not None:
+        sess = setup_state["sessions"].get(session)
+        if sess is None or sess["current"] != cur_index:
+            return False
+        if sess["links"].get(cur_index) != cur_window:
+            return False
+        if setup_state["pane_window"].get(foreign_pane) != foreign_window:
+            return False
+        if scope == "window":
+            if sess["links"].get(link_index) != window:
+                return False
+        else:
+            if foreign_window in sess["links"].values():
+                return False
+    msg_bytes = b"can't find pane: " + pane_part_bytes
+    msg_text = msg_bytes.decode("utf-8", "replace")
+    msg_hex = msg_bytes.hex()
+    if scope == "window":
+        expected_tmux = {
+            "ok": True,
+            "session": session,
+            "window": window,
+            "index": link_index,
+            "pane": foreign_pane,
+        }
+        expected_model = {
+            "kind": "failed",
+            "reported": 0,
+            "message": msg_text,
+            "message_hex": msg_hex,
+            "s": session,
+            "link": f"{session}:{link_index}",
+            "w": window,
+            "p": None,
+            "idx": link_index,
+        }
+    else:
+        expected_tmux = {
+            "ok": True,
+            "session": session,
+            "window": cur_window,
+            "index": cur_index,
+            "pane": foreign_pane,
+        }
+        expected_model = {
+            "kind": "failed",
+            "reported": 0,
+            "message": msg_text,
+            "message_hex": msg_hex,
+            "s": session,
+            "link": None,
+            "w": None,
+            "p": None,
+            "idx": -1,
+        }
+    return mismatch.get("tmux") == expected_tmux and mismatch.get("model") == expected_model
+
+
+def classify(mismatch, log):
+    if not isinstance(mismatch, dict):
+        return None
+    probe_kind = mismatch.get("probe_kind")
+    if probe_kind not in PROBE_REQUEST:
+        return None
+    req_kind, req_flags = PROBE_REQUEST[probe_kind]
+    state_index = mismatch.get("state_index")
+    if state_index is not None and not is_nonneg_int(state_index):
+        return None
+    target_tok, target_bytes = parse_mismatch_target(mismatch)
+    if target_tok is None:
+        return None
+    setup_state = None
+    sig = None
+    if "setup" in mismatch:
+        setup_state = replay_setup(mismatch["setup"], mismatch.get("current"))
+        if setup_state is None:
+            return None
+        sig = state_signature(setup_state)
+    entry = consume_log_entry(log, state_index, sig, req_kind, req_flags, target_tok)
+    if entry is None:
+        return None
+    if entry["quirks"] == [ACTIVE]:
+        return ACTIVE if verify_active_fix(mismatch, target_bytes, entry, setup_state) else None
+    if entry["quirks"] == [PARTIAL]:
+        return PARTIAL if verify_partial_fix(mismatch, target_bytes, entry, setup_state) else None
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Check that every mismatch of a findtest.py report is one of the recorded find fixes."
+    )
+    parser.add_argument("report")
+    parser.add_argument("--differences-log", required=True)
+    args = parser.parse_args()
+    try:
+        with open(args.report, encoding="utf-8") as handle:
+            report = json.load(handle)
+        if not isinstance(report, dict) or not is_nonneg_int(report.get("compared")):
+            raise CheckError(f"{args.report}: invalid report object")
+        mismatches = report.get("mismatches")
+        if not isinstance(mismatches, list):
+            raise CheckError(f"{args.report}: missing mismatches list")
+        server_gone = report.get("server_gone") or []
+        inv_failures = report.get("state_invariant_failures") or []
+        if server_gone:
+            raise CheckError(f"{args.report}: {len(server_gone)} server_gone entries")
+        if inv_failures:
+            raise CheckError(f"{args.report}: {len(inv_failures)} state_invariant_failures")
+        log = read_log(args.differences_log)
+    except (OSError, ValueError, CheckError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    fixes = collections.Counter()
+    failures = []
+    for mismatch in mismatches:
+        fix = classify(mismatch, log)
+        if fix is None:
+            failures.append(mismatch)
+        else:
+            fixes[fix] += 1
+    for fix, count in sorted(fixes.items()):
+        print(f"FIX {fix} {count}")
+    for mismatch in failures:
+        if isinstance(mismatch, dict):
+            shown = {key: value for key, value in mismatch.items() if key != "setup"}
+        else:
+            shown = mismatch
+        print(f"FAIL {json.dumps(shown, sort_keys=True)}")
+    print(
+        f"totals: {report['compared']} compared, {sum(fixes.values())} recorded fixes, {len(failures)} failures"
+    )
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,11 @@
+size 80 24
+split-window -h -t %0
+split-window -v -t %1
+resize-pane -Z -t %0
+select-layout a26f,80x24,0,0[80x11,0,0,0,80x12,0,12{39x12,0,12,1,40x12,40,12,2}]
+resize-pane -Z -t %1
+select-layout ac5c,80x24,0,0{39x24,0,0,0,40x24,40,0[40x11,40,0,1,40x12,40,12,2]}
+kill-pane -t %2
+new-pane -d -t %0 -x 24 -y 8 -X 10 -Y 4
+resize-pane -Z -t %0
+select-layout a985,80x24,0,0{25x24,0,0,0,54x24,26,0,1}

@@ -1,0 +1,6 @@
+size: 50 14
+set-window-option pane-border-lines double
+split-window -h
+split-window -v
+select-pane -t 0 -m
+select-pane -t 2

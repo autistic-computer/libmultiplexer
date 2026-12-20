@@ -1,0 +1,14 @@
+size 80 24
+new-pane -t %0
+new-pane -t %0
+new-pane -t %0
+new-pane -t %0
+new-pane -t %0
+new-pane -t %0
+kill-pane -t %1
+kill-pane -t %2
+kill-pane -t %3
+kill-pane -t %4
+kill-pane -t %5
+kill-pane -t %6
+new-pane -t %0

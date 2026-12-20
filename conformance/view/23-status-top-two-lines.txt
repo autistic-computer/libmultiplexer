@@ -1,0 +1,6 @@
+size: 40 12
+set-option status 2
+set-option status-position top
+set-option status-format[0] '#[align=left]TOP0#[align=right]R0'
+set-option status-format[1] '#[align=centre,fg=red,bold]TOP1'
+split-window -h

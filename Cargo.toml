@@ -1,0 +1,57 @@
+[workspace]
+members = ["crates/*", "drivers/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0+tmux.3.8a"
+edition = "2024"
+rust-version = "1.99"
+keywords = ["tmux", "terminal", "multiplexer"]
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/autistic-computer/libmultiplexer"
+publish = false
+
+[workspace.dependencies]
+multiplexer-control = { path = "crates/multiplexer-control", version = "=0.1.0" }
+multiplexer-engine = { path = "crates/multiplexer-engine", version = "=0.1.0" }
+multiplexer-ffi = { path = "crates/multiplexer-ffi", version = "=0.1.0" }
+multiplexer-format = { path = "crates/multiplexer-format", version = "=0.1.0" }
+multiplexer-input = { path = "crates/multiplexer-input", version = "=0.1.0" }
+multiplexer-lang = { path = "crates/multiplexer-lang", version = "=0.1.0" }
+multiplexer-layout = { path = "crates/multiplexer-layout", version = "=0.1.0" }
+multiplexer-modes = { path = "crates/multiplexer-modes", version = "=0.1.0" }
+multiplexer-options = { path = "crates/multiplexer-options", version = "=0.1.0" }
+multiplexer-sim = { path = "crates/multiplexer-sim", version = "=0.1.0" }
+multiplexer-state = { path = "crates/multiplexer-state", version = "=0.1.0" }
+multiplexer-text = { path = "crates/multiplexer-text", version = "=0.1.0" }
+multiplexer-view = { path = "crates/multiplexer-view", version = "=0.1.0" }
+stats_alloc = "0.1.10"
+
+[profile.release]
+overflow-checks = true
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+missing_panics_doc = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+wildcard_imports = "allow"
+enum_glob_use = "allow"
+struct_field_names = "allow"
+items_after_statements = "allow"
+too_many_arguments = "allow"
+too_many_lines = "allow"
+result_large_err = "allow"
+assert_is_empty = "allow"
+unused_async_trait_impl = "allow"
+cast_precision_loss = "allow"
+float_cmp = "allow"
+struct_excessive_bools = "allow"
+type_complexity = "allow"
+used_underscore_binding = "allow"
+unused_self = "allow"

@@ -1,0 +1,15 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: set-option -g status-format[0] "#[range=left]LEFT#[norange] REST"
+bind: -T root MouseDown1StatusLeft down1_left
+bind: -T root SecondClick1StatusLeft second1_left
+bind: -T root DoubleClick1StatusLeft double1_left
+bind: -T root DoubleClick1StatusRight double1_right
+mouse: down 1 1 23
+mouse: up 1 1 23
+wait: 40
+mouse: down 1 1 23
+mouse: up 1 1 23
+wait: 60
+cmd: set-option -g status-format[0] "#[range=right]RIGHT#[norange] REST"
+wait: 600

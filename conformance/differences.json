@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "server.kill-window-a-double-link-destroys",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "cat", "-"],
+        ["link-window", "-d", "-s", "$0:0", "-t", "$0:1"],
+        ["kill-window", "-a", "-t", "$0:0"],
+        ["list-windows", "-a", "-F", "#{session_name}:#{window_index}:#{window_id}"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "no current target\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "s0:0:@0"
+        ]
+      },
+      "why": "kill-window -a removes the other links and keeps the target, so a window linked twice into one session does not take the session with it"
+    }
+  ]
+}

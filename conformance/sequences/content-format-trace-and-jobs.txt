@@ -1,0 +1,2 @@
+new-session -d -s tr -n main -x 80 -y 24 cat -
+display-message -v -p -t tr:0.0 '#{session_name}:#{C:zzz}:#(echo tr)'

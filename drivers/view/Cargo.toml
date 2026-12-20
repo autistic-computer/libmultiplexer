@@ -1,0 +1,24 @@
+[package]
+name = "multiplexer-driver-view"
+description = "Conformance driver for multiplexer-view comparing window borders, pane status lines and formatted status lines against tmux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "view-driver"
+path = "src/main.rs"
+
+[dependencies]
+multiplexer-engine = { path = "../../crates/multiplexer-engine" }
+multiplexer-layout = { path = "../../crates/multiplexer-layout" }
+multiplexer-sim = { path = "../../crates/multiplexer-sim" }
+multiplexer-state = { path = "../../crates/multiplexer-state" }
+multiplexer-text = { path = "../../crates/multiplexer-text" }
+multiplexer-view = { path = "../../crates/multiplexer-view" }
+
+[lints]
+workspace = true

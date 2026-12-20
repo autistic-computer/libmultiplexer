@@ -1,0 +1,417 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+tmp="$(mktemp -d)"
+cleanup() {
+  local rc=$?
+  rm -rf "$tmp"
+  exit "$rc"
+}
+trap cleanup EXIT
+
+cargo build --quiet --package multiplexer-ffi --lib
+
+target_dir="${CARGO_TARGET_DIR:-$root/target}"
+lib="$target_dir/debug/libmultiplexer_ffi.a"
+include_dir="$root/crates/multiplexer-ffi/include"
+
+if [ ! -f "$lib" ]; then
+  echo "missing static library: $lib" >&2
+  exit 1
+fi
+
+native_libs=()
+case "$(uname -s)" in
+  Darwin) ;;
+  *)
+    native_libs=(-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc)
+    ;;
+esac
+
+cc_all_errors=()
+if "${CC:-cc}" -ferror-limit=0 -x c -c /dev/null -o "$tmp/cc_probe.o" >/dev/null 2>&1; then
+  cc_all_errors=(-ferror-limit=0)
+elif "${CC:-cc}" -fmax-errors=0 -x c -c /dev/null -o "$tmp/cc_probe.o" >/dev/null 2>&1; then
+  cc_all_errors=(-fmax-errors=0)
+fi
+
+check_only_static_assert_errors() {
+  local log="$1"
+  shift
+  local expected_names=("$@")
+  local seen=()
+  local error_lines=0
+  local err_re='^([^[:space:]].*:[[:space:]]*)?(fatal[[:space:]]+)?error:'
+  local sa_re='error:[[:space:]]+static assertion failed'
+  local line name s matched found match_re
+
+  while IFS= read -r line; do
+    if [[ "$line" =~ $err_re ]]; then
+      error_lines=$((error_lines + 1))
+      matched=0
+      if [[ "$line" =~ $sa_re ]]; then
+        for name in "${expected_names[@]}"; do
+          match_re="(:|[[:space:]])\"?${name}\"?\$"
+          if [[ "$line" =~ $match_re ]]; then
+            matched=1
+            found=0
+            for s in "${seen[@]+"${seen[@]}"}"; do
+              if [ "$s" = "$name" ]; then
+                found=1
+                break
+              fi
+            done
+            if [ "$found" -eq 0 ]; then
+              seen+=("$name")
+            fi
+            break
+          fi
+        done
+      fi
+      if [ "$matched" -eq 0 ]; then
+        return 1
+      fi
+    fi
+  done <"$log"
+
+  if [ "$error_lines" -eq 0 ]; then
+    return 1
+  fi
+  for name in "${expected_names[@]}"; do
+    found=0
+    for s in "${seen[@]+"${seen[@]}"}"; do
+      if [ "$s" = "$name" ]; then
+        found=1
+        break
+      fi
+    done
+    if [ "$found" -eq 0 ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+check_header() {
+  local name="$1"
+  local header="$2"
+  shift 2
+  local expected_align_asserts=("$@")
+
+  printf '#include "%s"\n' "$header" >"$tmp/${name}.c"
+  "${CC:-cc}" -std=c11 -Wall -Wextra -Wpedantic -Werror \
+    -I "$include_dir" -c "$tmp/${name}.c" -o "$tmp/${name}_c.o"
+
+  printf '#include "%s"\n' "$header" >"$tmp/${name}.cpp"
+  "${CXX:-c++}" -std=c++17 -Wall -Wextra -Wpedantic -Werror \
+    -I "$include_dir" -c "$tmp/${name}.cpp" -o "$tmp/${name}_cpp.o"
+
+  printf '#include <stddef.h>\n#include <stdint.h>\n#pragma pack(push, 1)\n#include "%s"\n#pragma pack(pop)\n' \
+    "$header" >"$tmp/${name}_packed.c"
+  if "${CC:-cc}" -std=c11 ${cc_all_errors[@]+"${cc_all_errors[@]}"} -I "$include_dir" -c "$tmp/${name}_packed.c" \
+    -o "$tmp/${name}_packed.o" >"$tmp/${name}_packed.log" 2>&1; then
+    echo "packed C build unexpectedly passed layout assertions for $header" >&2
+    exit 1
+  fi
+  if ! check_only_static_assert_errors "$tmp/${name}_packed.log" "${expected_align_asserts[@]}"; then
+    echo "packed C build for $header did not fail with only expected alignment assertions (${expected_align_asserts[*]})" >&2
+    cat "$tmp/${name}_packed.log" >&2
+    exit 1
+  fi
+}
+
+check_engine_c_standards() {
+  printf '#include "multiplexer.h"\n' >"$tmp/engine_stds.c"
+  for std in c99 c11 c23; do
+    "${CC:-cc}" "-std=${std}" -Wall -Wextra -Wpedantic -Werror \
+      -I "$include_dir" -c "$tmp/engine_stds.c" -o "$tmp/engine_${std}.o"
+  done
+}
+
+check_both_headers() {
+  local name="$1"
+  local first="$2"
+  local second="$3"
+
+  printf '#include "%s"\n#include "%s"\n' "$first" "$second" >"$tmp/${name}.c"
+  "${CC:-cc}" -std=c11 -Wall -Wextra -Wpedantic -Werror \
+    -I "$include_dir" -c "$tmp/${name}.c" -o "$tmp/${name}_c.o"
+
+  printf '#include "%s"\n#include "%s"\n' "$first" "$second" >"$tmp/${name}.cpp"
+  "${CXX:-c++}" -std=c++17 -Wall -Wextra -Wpedantic -Werror \
+    -I "$include_dir" -c "$tmp/${name}.cpp" -o "$tmp/${name}_cpp.o"
+}
+
+check_mutated_header_field() {
+  local header="$1"
+  local name="$2"
+  local pattern="$3"
+  local replacement="$4"
+  shift 4
+  local expected_asserts=("$@")
+
+  sed "s/${pattern}/${replacement}/" "$include_dir/$header" >"$tmp/${name}.h"
+  if cmp -s "$include_dir/$header" "$tmp/${name}.h"; then
+    echo "mutation $name did not change $header" >&2
+    exit 1
+  fi
+  printf '#include "%s.h"\n' "$name" >"$tmp/${name}.c"
+  if "${CC:-cc}" -std=c11 -Wall -Wextra -Wpedantic -Werror \
+    -I "$tmp" -c "$tmp/${name}.c" -o "$tmp/${name}.o" >"$tmp/${name}.log" 2>&1; then
+    echo "mutated header $header ($name) unexpectedly compiled as C11" >&2
+    exit 1
+  fi
+  if ! check_only_static_assert_errors "$tmp/${name}.log" "${expected_asserts[@]}"; then
+    echo "mutated header $header ($name) did not fail with only ${expected_asserts[*]}" >&2
+    cat "$tmp/${name}.log" >&2
+    exit 1
+  fi
+}
+
+check_mutated_engine_cpp_field() {
+  local name="$1"
+  local pattern="$2"
+  local replacement="$3"
+  shift 3
+  local expected_asserts=("$@")
+
+  sed "s/${pattern}/${replacement}/" "$include_dir/multiplexer.h" >"$tmp/${name}.h"
+  if cmp -s "$include_dir/multiplexer.h" "$tmp/${name}.h"; then
+    echo "mutation $name did not change multiplexer.h" >&2
+    exit 1
+  fi
+  printf '#include "%s.h"\n' "$name" >"$tmp/${name}.cpp"
+  if "${CXX:-c++}" -std=c++17 -Wall -Wextra -Wpedantic -Werror \
+    -I "$tmp" -c "$tmp/${name}.cpp" -o "$tmp/${name}.o" >"$tmp/${name}.log" 2>&1; then
+    echo "mutated multiplexer.h ($name) unexpectedly compiled as C++17" >&2
+    exit 1
+  fi
+  if ! check_only_static_assert_errors "$tmp/${name}.log" "${expected_asserts[@]}"; then
+    echo "mutated multiplexer.h ($name) in C++17 did not fail with only ${expected_asserts[*]}" >&2
+    cat "$tmp/${name}.log" >&2
+    exit 1
+  fi
+}
+
+check_program() {
+  local name="$1"
+  local std="$2"
+  local source_c="$3"
+  local expected="$4"
+
+  "${CC:-cc}" "-std=${std}" -Wall -Wextra -Wpedantic -Werror \
+    -I "$include_dir" "$source_c" "$lib" ${native_libs[@]+"${native_libs[@]}"} \
+    -o "$tmp/${name}_${std}"
+
+  "$tmp/${name}_${std}" >"$tmp/${name}_${std}.out"
+  if ! cmp -s "$tmp/${name}_${std}.out" "$expected"; then
+    diff -u "$expected" "$tmp/${name}_${std}.out" >&2 || true
+    exit 1
+  fi
+}
+
+check_program_cpp() {
+  local name="$1"
+  local source_c="$2"
+  local expected="$3"
+
+  "${CXX:-c++}" -std=c++17 -Wall -Wextra -Wpedantic -Werror \
+    -I "$include_dir" -x c++ "$source_c" -x none "$lib" ${native_libs[@]+"${native_libs[@]}"} \
+    -o "$tmp/${name}_cpp17"
+
+  "$tmp/${name}_cpp17" >"$tmp/${name}_cpp17.out"
+  if ! cmp -s "$tmp/${name}_cpp17.out" "$expected"; then
+    diff -u "$expected" "$tmp/${name}_cpp17.out" >&2 || true
+    exit 1
+  fi
+}
+
+engine_align_asserts=(
+  limits_align
+  bytes_align
+  env_pair_align
+  caller_align
+  client_connect_align
+  account_name_answer_align
+  pane_key_modes_align
+  pane_cursor_align
+  pane_history_align
+  pane_progress_bar_align
+  pane_colours_align
+  pane_scroll_region_align
+  pane_output_align
+  pane_fact_align
+  popup_fact_align
+  capture_pane_request_align
+  pane_fact_query_align
+  pane_fact_answer_align
+  copy_done_align
+  copy_mode_request_align
+  request_align
+  reply_align
+  fixes_align
+  output_counters_align
+  request_headroom_align
+  session_link_align
+  window_info_align
+  pane_rect_align
+  client_info_align
+  format_target_align
+  startup_align
+  host_info_align
+  mouse_event_align
+  pane_shell_mark_align
+  cell_style_align
+  range_name_align
+  fill_cell_align
+  view_pane_align
+  view_run_align
+  view_span_align
+  view_range_align
+  view_status_line_align
+  view_pane_status_align
+  view_menu_align
+  view_menu_row_align
+  view_popup_align
+  client_view_align
+  view_display_panes_align
+  view_display_pane_entry_align
+  session_info_align
+  client_details_align
+  pane_facts_align
+  pane_mode_align
+  pane_clock_settings_align
+  pane_copy_settings_align
+  prompt_view_align
+  tree_view_align
+  tree_view_row_align
+  tree_preview_slot_align
+  switch_view_align
+  switch_view_row_align
+)
+
+layout_align_asserts=(
+  layout_size_align
+  layout_position_align
+  layout_split_options_align
+  layout_split_with_options_align
+  layout_preset_options_align
+  layout_floating_options_align
+  layout_floating_move_align
+  layout_float_options_align
+  layout_pane_align
+  layout_pane_state_align
+)
+
+check_header engine multiplexer.h "${engine_align_asserts[@]}"
+check_engine_c_standards
+check_header layout multiplexer_layout.h "${layout_align_asserts[@]}"
+
+printf '#include <stddef.h>\n#include <stdint.h>\n#pragma pack(push, 1)\n#include "multiplexer.h"\n#pragma pack(pop)\n#error extra packed failure\n' \
+  >"$tmp/engine_packed_extra.c"
+if "${CC:-cc}" -std=c11 ${cc_all_errors[@]+"${cc_all_errors[@]}"} -I "$include_dir" -c "$tmp/engine_packed_extra.c" \
+  -o "$tmp/engine_packed_extra.o" >"$tmp/engine_packed_extra.log" 2>&1; then
+  echo "packed engine C probe with extra error unexpectedly compiled" >&2
+  exit 1
+fi
+if check_only_static_assert_errors "$tmp/engine_packed_extra.log" "${engine_align_asserts[@]}"; then
+  echo "packed engine C probe accepted output containing an extra error" >&2
+  exit 1
+fi
+
+printf '#include <stddef.h>\n#include <stdint.h>\n#pragma pack(push, 1)\n#include "multiplexer_layout.h"\n#pragma pack(pop)\n#error extra packed failure\n' \
+  >"$tmp/layout_packed_extra.c"
+if "${CC:-cc}" -std=c11 -I "$include_dir" -c "$tmp/layout_packed_extra.c" \
+  -o "$tmp/layout_packed_extra.o" >"$tmp/layout_packed_extra.log" 2>&1; then
+  echo "packed layout C probe with extra error unexpectedly compiled" >&2
+  exit 1
+fi
+if check_only_static_assert_errors "$tmp/layout_packed_extra.log" "${layout_align_asserts[@]}"; then
+  echo "packed layout C probe accepted output containing an extra error" >&2
+  exit 1
+fi
+
+check_both_headers engine_then_layout multiplexer.h multiplexer_layout.h
+check_both_headers layout_then_engine multiplexer_layout.h multiplexer.h
+
+check_mutated_header_field multiplexer.h engine_unsigned_pane_x \
+  '    int32_t x;' '    uint32_t x;' pane_rect_x_type view_pane_x_type
+check_mutated_header_field multiplexer.h engine_unsigned_pane_y \
+  '    int32_t y;' '    uint32_t y;' pane_rect_y_type view_pane_y_type
+check_mutated_header_field multiplexer.h engine_const_sessions \
+  '    uint32_t sessions;' '    const uint32_t sessions;' limits_sessions_type
+check_mutated_header_field multiplexer.h engine_signed_backspace \
+  '    uint64_t backspace;' '    int64_t backspace;' pane_key_modes_backspace_type
+check_mutated_header_field multiplexer.h engine_mutable_bytes_data \
+  '    const uint8_t \*data;' '    uint8_t *data;' bytes_data_type
+check_mutated_engine_cpp_field engine_cpp_unsigned_pane_x \
+  '    int32_t x;' '    uint32_t x;' pane_rect_x_type view_pane_x_type
+
+check_mutated_header_field multiplexer_layout.h const_flags \
+  '    uint32_t flags;' '    const uint32_t flags;' \
+  layout_pane_flags_type layout_pane_state_flags_type
+check_mutated_header_field multiplexer_layout.h const_z_index \
+  '    uint32_t z_index;' '    const uint32_t z_index;' \
+  layout_pane_z_index_type layout_pane_state_z_index_type
+check_mutated_header_field multiplexer_layout.h unsigned_state_x \
+  '    int32_t x;' '    uint32_t x;' \
+  layout_pane_state_x_type
+check_mutated_header_field multiplexer_layout.h unsigned_pos_value \
+  '    int32_t value;' '    uint32_t value;' \
+  layout_position_value_type
+check_mutated_header_field multiplexer_layout.h unsigned_move_dx \
+  '    int32_t dx;' '    uint32_t dx;' \
+  layout_floating_move_dx_type
+check_mutated_header_field multiplexer_layout.h const_border \
+  '    uint32_t border;' '    const uint32_t border;' \
+  layout_split_with_options_border_type layout_floating_options_border_type \
+  layout_float_options_border_type
+
+printf '#include "multiplexer_layout.h"\n' >"$tmp/old_c.c"
+if "${CC:-cc}" -std=c99 -I "$include_dir" -c "$tmp/old_c.c" \
+  -o "$tmp/old_c.o" >"$tmp/old_c.log" 2>&1; then
+  echo "multiplexer_layout.h unexpectedly compiled as C99" >&2
+  exit 1
+fi
+if ! grep -Fq "requires C11 or C++11" "$tmp/old_c.log"; then
+  echo "C99 build did not emit the standard-version #error" >&2
+  cat "$tmp/old_c.log" >&2
+  exit 1
+fi
+
+printf '#include "multiplexer_layout.h"\n' >"$tmp/old_cpp.cpp"
+if "${CXX:-c++}" -std=c++98 -I "$include_dir" -c "$tmp/old_cpp.cpp" \
+  -o "$tmp/old_cpp.o" >"$tmp/old_cpp.log" 2>&1; then
+  echo "multiplexer_layout.h unexpectedly compiled as C++98" >&2
+  exit 1
+fi
+if ! grep -Fq "requires C11 or C++11" "$tmp/old_cpp.log"; then
+  echo "C++98 build did not emit the standard-version #error" >&2
+  cat "$tmp/old_cpp.log" >&2
+  exit 1
+fi
+
+for std in c99 c11 c23; do
+  check_program engine "$std" \
+    "$root/crates/multiplexer-ffi/tests/engine.c" \
+    "$root/crates/multiplexer-ffi/tests/engine.expected"
+done
+check_program_cpp engine \
+  "$root/crates/multiplexer-ffi/tests/engine.c" \
+  "$root/crates/multiplexer-ffi/tests/engine.expected"
+
+for std in c99 c11 c23; do
+  check_program host "$std" \
+    "$root/crates/multiplexer-ffi/tests/host.c" \
+    "$root/crates/multiplexer-ffi/tests/host.expected"
+done
+check_program_cpp host \
+  "$root/crates/multiplexer-ffi/tests/host.c" \
+  "$root/crates/multiplexer-ffi/tests/host.expected"
+
+check_program layout c11 \
+  "$root/crates/multiplexer-ffi/tests/layout.c" \
+  "$root/crates/multiplexer-ffi/tests/layout.expected"

@@ -1,0 +1,6 @@
+kind prompt
+mode emacs
+type command
+flags incremental
+initial prev
+keys C-r C-r C-s ! Escape

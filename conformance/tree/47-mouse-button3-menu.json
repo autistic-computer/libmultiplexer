@@ -1,0 +1,43 @@
+{
+  "chooser": "tree-windows",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-s", "escape-time", "10"],
+    ["set-option", "-g", "mouse", "on"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w1", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w2", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w3", "sleep 300"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w4", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "mouse", "action": "down", "button": 3, "x": 10, "y": 1},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "t"},
+    {"kind": "snapshot"},
+    {"kind": "wait", "ms": 400},
+    {"kind": "mouse", "action": "down", "button": 3, "x": 10, "y": 1},
+    {"kind": "mouse", "action": "drag", "button": 3, "x": 10, "y": 8},
+    {"kind": "snapshot"},
+    {"kind": "mouse", "action": "up", "button": 3, "x": 10, "y": 8},
+    {"kind": "snapshot"},
+    {"kind": "wait", "ms": 400},
+    {"kind": "mouse", "action": "down", "button": 3, "x": 10, "y": 1},
+    {"kind": "key", "key": "Escape"},
+    {"kind": "snapshot"},
+    {"kind": "wait", "ms": 400},
+    {"kind": "mouse", "action": "down", "button": 3, "x": 10, "y": 10},
+    {"kind": "mouse", "action": "up", "button": 3, "x": 10, "y": 10},
+    {"kind": "snapshot"},
+    {"kind": "mouse", "action": "down", "button": 1, "x": 10, "y": 0},
+    {"kind": "mouse", "action": "up", "button": 1, "x": 10, "y": 0},
+    {"kind": "snapshot"},
+    {"kind": "wait", "ms": 400},
+    {"kind": "mouse", "action": "down", "button": 3, "x": 20, "y": 16},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": ">"},
+    {"kind": "snapshot"},
+    {"kind": "wait", "ms": 400},
+    {"kind": "mouse", "action": "down", "button": 3, "x": 20, "y": 16},
+    {"kind": "key", "key": "q"}
+  ]
+}

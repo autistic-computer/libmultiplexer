@@ -1,0 +1,38 @@
+new-session -d -s r5 -n main -x 80 -y 24 cat -
+display-message -p -t r5:0.0 '#{alternate_saved_x}|#{alternate_saved_y}|#{cursor_blinking}|#{cursor_character}|#{cursor_colour}|#{cursor_shape}|#{cursor_very_visible}|#{history_added}|#{history_collected}|#{history_generation}|#{insert_flag}|#{origin_flag}|#{pane_bg}|#{pane_fg}|#{pane_output_generation}|#{pane_private_modes}|#{pane_search_string}|#{pane_tabs}|#{pane_unseen_changes}|#{scroll_region_lower}|#{scroll_region_upper}|#{synchronized_output_flag}|#{wrap_flag}|#{cursor_flag}'
+display-message -v -p -t r5:0.0 '#{pane_search_string}|#{pane_dead_status}'
+split-window -d -I -P -F '#{cursor_flag}|#{pane_private_modes}' -t r5:0.0
+set-buffer -b lb0 hi
+list-buffers -F '#{buffer_name}|#{cursor_shape}|#{cursor_x}|#{pane_id}'
+display-message -p -t r5:0.0 '#{Ci;Cr:^$}|#{Cr;Ci:^$}|#{Ci:*}|#{Ci;Cr:abc}|#{Cr;Ci:abc}'
+resize-pane -Z -t r5:0.0
+display-message -p -t r5:0 '#{window_zoomed_flag}'
+split-window -I -t r5:0.0 cat
+display-message -p -t r5:0 '#{window_zoomed_flag}'
+capture-pane -a -S '#{C:zzz}' -E '#{C:zzz}' -t r5:0.0
+capture-pane -a -q -S '#{C:zzz}' -b altq -t r5:0.0
+list-buffers -F '#{buffer_name}:#{buffer_size}'
+clear-history -t r5:0.0 ; display-message -p -t r5:0.0 '#{history_size}'
+resize-pane -T -t r5:0.0 ; display-message -p -t r5:0.0 '#{history_size}'
+set-hook -g pane-title-changed 'set-buffer -a -b h5 "ptc;"'
+set-hook -g after-new-session 'set-buffer -a -b h5 "ans;"'
+set-hook -g after-new-window 'set-buffer -a -b h5 "anw;"'
+split-window -d -t r5:0.0 -T label -P -F '#{C:zzz}:#{pane_title}' cat -
+new-session -d -s r5b -n wb -P -F '#{C:zzz}:#{session_name}' cat -
+new-window -d -t r5:1 -n w1 -P -F '#{C:zzz}:#{window_name}' cat -
+show-buffer -b h5
+set-hook -gu pane-title-changed
+set-hook -gu after-new-session
+set-hook -gu after-new-window
+resize-pane -Z -t r5:0.0
+join-pane -s r5:1.0 -t r5:0.0 -l '#{C:*}'
+display-message -p -t r5:0 '#{window_zoomed_flag}|#{window_panes}'
+new-window -d -t r5:2 -n w2 cat -
+resize-pane -Z -t r5:0.0
+move-pane -s r5:2.0 -t r5:0.0 -l '#{C:*}'
+display-message -p -t r5:0 '#{window_zoomed_flag}|#{window_panes}'
+new-window -k -t r5:0 -n rep -c '/tmp/panes-#{window_panes}-#{C:*}' cat -
+display-message -p -t r5:0 '#{pane_start_path}'
+new-session -d -s r5c cat -
+kill-session -a -t r5 -f '#{&&:#{==:#{server_sessions},3},#{C:*}}'
+list-sessions -F '#{session_name}'

@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "env.setenv-g-at-writes-and-fails",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "sleep", "300"],
+        ["set-environment", "-g", "-t", "@", "X", "1", ";", "show-environment", "-g", "X"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "X=1\n",
+        "stderr": "no current client\n"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "no current client"
+      },
+      "why": "set-environment -g -t @ without a client fails target resolution, so the library returns no current client, stops the group and leaves the global environment unchanged"
+    },
+    {
+      "id": "server.cli-show-buffer-consumes-stdout",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "a", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["set-buffer", "-b", "b", "yes"],
+        ["show-buffer", "-b", "b", ";", "display-message", "-p", "AFTER"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "yes",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "yes",
+          "AFTER\n"
+        ]
+      },
+      "why": "CLI show-buffer writes its raw bytes without closing stdout, so the following display-message in the same command list still runs and writes its output"
+    },
+    {
+      "id": "server.cli-save-buffer-consumes-stdout",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "a", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["set-buffer", "-b", "b", "yes"],
+        ["save-buffer", "-b", "b", "-", ";", "display-message", "-p", "AFTER"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "yes",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "yes",
+          "AFTER\n"
+        ]
+      },
+      "why": "CLI save-buffer to - writes its raw bytes without closing stdout, so the following display-message in the same command list still runs and writes its output"
+    },
+    {
+      "id": "server.cli-print-before-show-buffer",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "a", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["set-buffer", "-b", "b", "yes"],
+        ["display-message", "-p", "BEFORE", ";", "show-buffer", "-b", "b", ";", "display-message", "-p", "AFTER"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "BEFORE\nAFTER\n",
+        "stderr": "Bad file descriptor: -\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "BEFORE\n",
+          "yes",
+          "AFTER\n"
+        ]
+      },
+      "why": "A preceding print in the same command list does not prevent CLI show-buffer from writing its raw bytes, so all three commands succeed in order"
+    },
+    {
+      "id": "server.show-buffer-no-client",
+      "decision": "fix",
+      "commands": [
+        ["set-buffer", "-b", "b", "hi"],
+        ["set-hook", "-g", "session-renamed", "show-buffer -b b"],
+        ["new-session", "-d", "-s", "a", "cat", "-"],
+        ["rename-session", "-t", "a", "b"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "cmd-save-buffer.c:98-99 dereferences c->session in show-buffer without checking c != NULL, stopping tmux when no client is attached; the library answers without crashing"
+    }
+  ]
+}

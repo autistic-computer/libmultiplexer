@@ -1,0 +1,12 @@
+{
+  "chooser": "customize",
+  "width": 80,
+  "height": 13,
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "13", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

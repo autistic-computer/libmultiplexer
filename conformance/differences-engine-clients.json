@@ -1,0 +1,227 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "limit.clients.control-subscriptions",
+      "decision": "fix",
+      "commands": [
+        ["refresh-client", "-B", "s0::#{session_name}"],
+        ["...repeat refresh-client -B s1..s63::#{session_name} (64 subscriptions total)..."],
+        ["refresh-client", "-B", "s64::#{session_name}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for control subscriptions (max 64)"
+      },
+      "why": "Library caps control-mode subscriptions per client at 64; tmux inserts into an unbounded RB tree in monitor.c (monitor_add), read from source"
+    },
+    {
+      "id": "limit.clients.control-subscription-bytes",
+      "decision": "fix",
+      "commands": [
+        ["refresh-client", "-B", "s0::<4095 'a' bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for control subscription bytes (max 4096)"
+      },
+      "why": "Library caps name plus format bytes of one control-mode subscription at 4,096; tmux duplicates both strings without a cap in monitor.c (monitor_parse), read from source"
+    },
+    {
+      "id": "limit.clients.control-window-sizes",
+      "decision": "fix",
+      "commands": [
+        ["refresh-client", "-C", "@0:80x24"],
+        ["...repeat refresh-client -C @1..@1023:80x24 (1024 window sizes total)..."],
+        ["refresh-client", "-C", "@1024:80x24"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for control window sizes"
+      },
+      "why": "Library caps per-window size entries per control client at 1,024; tmux inserts into an unbounded RB tree in control.c (control_set_window_size), read from source"
+    },
+    {
+      "id": "limit.clients.control-pane-states",
+      "decision": "fix",
+      "commands": [
+        ["refresh-client", "-A", "%0:pause"],
+        ["...repeat refresh-client -A %1..%4095:pause (4096 pane states total)..."],
+        ["refresh-client", "-A", "%4096:pause"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for control pane states"
+      },
+      "why": "Library caps per-pane state entries per control client at 4,096; tmux inserts into an unbounded RB tree in control.c (control_add_pane), read from source"
+    },
+    {
+      "id": "limit.clients.deferred-notifications",
+      "decision": "fix",
+      "commands": [
+        ["control client running a guarded command while more than 1024 notifications queue for it"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [],
+        "error": null
+      },
+      "why": "Library caps queued notifications deferred during one control guard block at 1,024 per client; tmux appends to an unbounded evbuffer in control.c (control_write), read from source"
+    },
+    {
+      "id": "limit.clients.message-log",
+      "decision": "fix",
+      "commands": [
+        ["set-option", "-s", "message-limit", "2000"],
+        ["...run 1025 commands..."]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [],
+        "error": null
+      },
+      "why": "Library caps retained server message log entries at 1,024 even when message-limit is set higher; tmux allows message-limit up to INT_MAX in options-table.c and server.c (server_add_message), read from source"
+    },
+    {
+      "id": "limit.clients.acl-entries",
+      "decision": "fix",
+      "commands": [
+        ["server-access", "-a", "u0"],
+        ["...repeat server-access -a u1..u1023 (1024 ACL entries total)..."],
+        ["server-access", "-a", "u1024"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for server ACL entries"
+      },
+      "why": "Library caps server-access ACL entries at 1,024; tmux inserts into an unbounded RB tree in server-acl.c (server_acl_user_allow), read from source"
+    },
+    {
+      "id": "server.client-last-session-dangling-pointer",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0"],
+        ["new-session", "-d", "-s", "s1"],
+        ["switch-client", "-c", "c0", "-t", "s1"],
+        ["kill-session", "-t", "s0"],
+        ["new-session", "-d", "-s", "s2"],
+        ["display-message", "-c", "c0", "-p", "#{client_last_session}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "s2\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          ""
+        ]
+      },
+      "why": "server_destroy_session in server-fn.c:513-525 only clears c->last_session on clients attached to the destroyed session, leaving a dangling pointer on other clients that session_alive in session.c:59-68 can match against a newly allocated session reusing the freed heap address; the library clears last_session on all clients when a session closes"
+    },
+    {
+      "id": "clients.message-log-user-at-connect",
+      "decision": "fix",
+      "commands": [
+        ["non-owner client runs a command after its OS account name changed since connect"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "cmdq_add_message (cmd-queue.c:546-553) calls getpwuid(uid) synchronously on every logged command for a non-owner client"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "The library does no I/O during command logging and uses the peer user name supplied in ClientPeer::Credentials at connect time (or [unknown] when absent)"
+    },
+    {
+      "id": "server.destroy-unattached-walk-skips-session",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "cat", "-"],
+        ["new-session", "-d", "-s", "bravo", "cat", "-"],
+        ["new-session", "-d", "-s", "charlie", "cat", "-"],
+        ["new-session", "-d", "-s", "zulu", "cat", "-"],
+        ["set-option", "-t", "bravo", "destroy-unattached", "on", ";", "set-option", "-t", "charlie", "destroy-unattached", "on"],
+        ["list-sessions", "-F", "#{session_name}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "alpha\ncharlie\nzulu\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "alpha",
+          "zulu"
+        ]
+      },
+      "why": "server_check_unattached in server-fn.c:539-560 destroys sessions inside RB_FOREACH over the session tree, and the step from a removed node that is not the first in name order misses the session after it, so that session is left for a later sweep; the library destroys every unattached session that has the option in the same sweep"
+    },
+    {
+      "id": "server.control-message-newline-splits-line",
+      "decision": "fix",
+      "commands": [
+        ["...a control client attached to a session runs the next command..."],
+        ["display-message", "-l", "first\nsecond"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "%message first\nsecond\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "%message first\\nsecond"
+        ]
+      },
+      "why": "cmd-display-message.c:167 writes the message after %message and server_client_print in server-client.c:3227 escapes it without VIS_NL, so a newline in the message ends the line and the rest arrives as a line with no tag; the library writes the newline as a backslash and n and keeps one line per message"
+    }
+  ]
+}

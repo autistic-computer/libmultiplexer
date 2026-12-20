@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+mode="${1:-short}"
+if [ "$#" -gt 1 ] || { [ "$mode" != short ] && [ "$mode" != full ]; }; then
+  echo "usage: tools/server-gates [full]" >&2
+  echo "  with no argument: the recorded sequences and the corpus" >&2
+  echo "  full: also the random runs, the key tables and the format variables" >&2
+  exit 2
+fi
+if [ -z "${MUX_REF_HOST:-}" ]; then
+  echo "tools/server-gates: set MUX_REF_HOST to the ssh name of the reference machine, or to local on that machine" >&2
+  exit 2
+fi
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root" || exit 2
+mkdir -p target/server-gates
+failed=0
+
+run_gate() {
+  local name="$1"
+  shift
+  local log="target/server-gates/$name.log"
+  local status=0
+  "$@" >"$log" 2>&1 || status=$?
+  local summary
+  summary="$(grep -E '^(random|corpus|sequences|replay|vars|variables|fixture)[^:]*:' "$log" | tail -n 1)"
+  local report
+  report="$(grep -o 'target/compare/[^ ]*' "$log" | tail -n 1)"
+  printf '%-18s exit %-3s %s\n' "$name" "$status" "${summary:-no summary line, see $log}"
+  last_report="$report"
+  last_status="$status"
+}
+
+server_driver=""
+local_server_driver() {
+  if [ -z "$server_driver" ] && cargo build --quiet --bin server-driver >/dev/null 2>&1; then
+    server_driver=target/debug/server-driver
+  fi
+}
+
+sort_gate() {
+  local name="$1"
+  local log="target/server-gates/$name.sort.log"
+  local records=()
+  local file
+  for file in conformance/differences.json conformance/differences-*.json; do
+    if [ -f "$file" ]; then
+      records+=(--record "$file")
+    fi
+  done
+  if [ -z "$last_report" ] || ! compgen -G "$last_report/*.json" >/dev/null; then
+    printf '%-18s no report to sort\n' "$name"
+    failed=1
+    return
+  fi
+  local diff_args=()
+  if [ -f "$last_report/differences.jsonl" ]; then
+    diff_args=(--differences-log "$last_report/differences.jsonl")
+  fi
+  local_server_driver
+  if [ -n "$server_driver" ]; then
+    diff_args+=(--server-driver "$server_driver")
+  fi
+  local status=0
+  tools/sort-mismatches "${records[@]}" ${diff_args[@]+"${diff_args[@]}"} "$last_report"/*.json >"$log" 2>&1 || status=$?
+  printf '%-18s sort %-3s %s\n' "$name" "$status" "$(tail -n 1 "$log")"
+  if [ "$status" -ne 0 ]; then
+    failed=1
+  fi
+}
+
+gate() {
+  local name="$1"
+  shift
+  run_gate "$name" "$@"
+  if [ "$last_status" -ne 0 ]; then
+    sort_gate "$name"
+  fi
+}
+
+raw_gate() {
+  local name="$1"
+  shift
+  run_gate "$name" "$@"
+  if [ "$last_status" -ne 0 ]; then
+    failed=1
+  fi
+}
+
+gate sequences tools/compare tools/reference/sequences.py server-driver --cases conformance/sequences
+gate corpus tools/compare tools/reference/server_corpus.py server-driver
+
+if [ "$mode" = full ]; then
+  gate seed1 tools/compare servertest.py server-driver --random 100 --seed 1 --steps 60
+  gate seed3 tools/compare servertest.py server-driver --random 100 --seed 3 --steps 60
+  gate wide tools/compare servertest.py server-driver --surface wide --random 100 --seed 1 --steps 60
+  gate keys tools/compare storestest.py keys-driver --keys --random 60 --seed 1 --steps 60
+  raw_gate vars tools/compare varstest.py server-driver
+fi
+
+exit "$failed"

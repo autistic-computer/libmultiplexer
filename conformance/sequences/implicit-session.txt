@@ -1,0 +1,4 @@
+new-session -d -s a cat -
+new-session -d -s b cat -
+new-window -t a:1 cat -
+display-message -p '#{session_name}'

@@ -1,0 +1,23 @@
+{
+  "chooser": "tree-sessions",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "base", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-window", "-t", "alpha", "-n", "needle_one", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "other", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-window", "-t", "beta", "-n", "NEEDLE_TWO", "sleep 300"],
+    ["select-window", "-t", "alpha:0"]
+  ],
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "/"},
+    {"kind": "prompt", "text": "needle"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "n"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "N"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Enter"}
+  ]
+}

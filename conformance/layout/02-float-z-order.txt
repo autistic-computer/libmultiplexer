@@ -1,0 +1,17 @@
+size 80 24
+new-pane -t %0 -x 30 -y 10 -X 5 -Y 2
+new-pane -t %0 -x 30 -y 10 -X 15 -Y 5
+new-pane -t %0 -x 30 -y 10 -X 25 -Y 8
+move-pane -t %1 -P front
+move-pane -t %1 -P back
+move-pane -t %2 -P forward
+move-pane -t %2 -P backward
+move-pane -t %3 -P forward-loop
+move-pane -t %3 -P backward-loop
+move-pane -t %1 -z 0
+move-pane -t %1 -z 2
+move-pane -t %1 -z 99
+move-pane -t %2 -z 1
+select-pane -t %3
+select-pane -t %0
+select-pane -t %1

@@ -1,0 +1,3 @@
+new-session -d -s a cat -
+link-window -s a:0 -t ''
+list-windows -t a -F '#{window_index}:#{window_id}'

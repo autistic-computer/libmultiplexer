@@ -1,0 +1,25 @@
+size 80 24
+split-window -h -t %0
+new-pane -Ad -t %0 -x 22 -y 8 -X 4 -Y 2
+new-pane -d -t %0 -x 22 -y 8 -X 14 -Y 5
+new-pane -Ad -t %0 -x 22 -y 8 -X 24 -Y 8
+resize-pane -Z -t %0
+move-pane -t %4 -P front
+move-pane -t %4 -P backward
+move-pane -t %4 -P back
+move-pane -t %4 -P forward-loop
+move-pane -t %4 -P forward
+move-pane -t %4 -P backward-loop
+move-pane -t %4 -z 1
+move-pane -t %4 -z 0
+move-pane -t %4 -z 99
+move-pane -t %4 -D 2 -R 3
+resize-window -x 64 -y 20
+resize-pane -Z -t %0
+resize-pane -Z -t %4
+resize-pane -Z -t %4
+resize-pane -Z -t %0
+new-pane -A -t %0 -x 20 -y 6 -X 8 -Y 3
+new-pane -O -t %0 -x 18 -y 6 -X 30 -Y 6
+kill-pane -t %6
+resize-pane -Z -t %0

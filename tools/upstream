@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REMOTE = "https://github.com/tmux/tmux"
+RELEASE_RE = re.compile(r"([0-9]+)\.([0-9]+)([a-z]?)")
+SOURCE_SUFFIXES = (".c", ".y", ".h")
+HOST_BUCKET = "host"
+UNMAPPED_BUCKET = "unmapped"
+EXIT_NEWER = 1
+EXIT_FAILED = 2
+
+ROOT = Path(__file__).resolve().parents[1]
+PIN = ROOT / "tools" / "reference" / "tmux.pin"
+SOURCES = ROOT / "tools" / "reference" / "tmux-sources.json"
+CACHE = Path.home() / ".cache" / "libmultiplexer" / "upstream" / "tmux.git"
+
+
+class Failed(Exception):
+    pass
+
+
+def git(*arguments: str, cache: bool = True) -> str:
+    command = ["git"]
+    if cache:
+        command += ["-C", str(CACHE)]
+    result = subprocess.run(command + list(arguments), capture_output=True, text=True)
+    if result.returncode != 0:
+        raise Failed(f"git {' '.join(arguments)}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def release_key(tag: str) -> tuple[int, int, str] | None:
+    match = RELEASE_RE.fullmatch(tag)
+    if match is None:
+        return None
+    return int(match.group(1)), int(match.group(2)), match.group(3)
+
+
+def read_pin() -> tuple[str, str]:
+    lines = PIN.read_text(encoding="utf-8").splitlines()
+    fields = dict(line.partition("=")[::2] for line in lines)
+    version = fields.get("version", "")
+    commit = fields.get("commit", "")
+    if release_key(version) is None or not commit:
+        raise Failed(f"{PIN}: malformed, see tools/generate/tmux_pin.py --check")
+    return version, commit
+
+
+def read_sources() -> dict[str, list[str]]:
+    sources = json.loads(SOURCES.read_text(encoding="utf-8"))
+    for bucket in sources:
+        if bucket != HOST_BUCKET and not (ROOT / "crates" / bucket).is_dir():
+            raise Failed(f"{SOURCES}: {bucket} is neither a crate nor {HOST_BUCKET}")
+    return sources
+
+
+def remote_releases() -> dict[str, str]:
+    commits: dict[str, str] = {}
+    peeled: dict[str, str] = {}
+    for line in git("ls-remote", "--tags", REMOTE, cache=False).splitlines():
+        commit, ref = line.split("\t")
+        tag = ref[len("refs/tags/") :]
+        if tag.endswith("^{}"):
+            peeled[tag[: -len("^{}")]] = commit
+        else:
+            commits[tag] = commit
+    commits.update(peeled)
+    return {tag: commit for tag, commit in commits.items() if release_key(tag) is not None}
+
+
+def newer_releases(version: str, commit: str) -> list[str]:
+    releases = remote_releases()
+    if version not in releases:
+        raise Failed(f"{PIN}: upstream has no tag {version}")
+    if releases[version] != commit:
+        raise Failed(f"{PIN}: upstream's tag {version} is {releases[version]}, not {commit}")
+    pinned = release_key(version)
+    return sorted((tag for tag in releases if release_key(tag) > pinned), key=release_key)
+
+
+def has_commit(revision: str) -> bool:
+    command = ["git", "-C", str(CACHE), "cat-file", "-e", f"{revision}^{{commit}}"]
+    return subprocess.run(command, capture_output=True).returncode == 0
+
+
+def fetch(commit: str, tags: list[str]) -> None:
+    if not CACHE.is_dir():
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        git("init", "--quiet", "--bare", str(CACHE), cache=False)
+    git("fetch", "--quiet", "--force", REMOTE, "refs/tags/*:refs/tags/*")
+    if not has_commit(commit):
+        git("fetch", "--quiet", REMOTE, commit)
+    for tag in tags:
+        if not has_commit(f"refs/tags/{tag}"):
+            raise Failed(f"upstream has no tag {tag}")
+
+
+def check_sources(sources: dict[str, list[str]], commit: str) -> None:
+    pinned = git("ls-tree", "-r", "--name-only", commit).splitlines()
+    for bucket, patterns in sources.items():
+        for pattern in patterns:
+            if not any(fnmatch.fnmatchcase(path, pattern) for path in pinned):
+                raise Failed(f"{SOURCES}: {bucket} lists {pattern}, and no file at {commit} matches")
+
+
+def changed(commit: str, tag: str) -> list[tuple[str, int, int]]:
+    rows = []
+    numstat = git("diff", "--numstat", "--no-renames", commit, f"refs/tags/{tag}^{{commit}}")
+    for line in numstat.splitlines():
+        added, removed, path = line.split("\t")
+        if path.endswith(SOURCE_SUFFIXES):
+            rows.append((path, int(added), int(removed)))
+    return rows
+
+
+def buckets_of(path: str, sources: dict[str, list[str]]) -> list[str]:
+    matched = [
+        bucket
+        for bucket, patterns in sources.items()
+        if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
+    ]
+    return matched or [UNMAPPED_BUCKET]
+
+
+def totals(rows: list[tuple[str, int, int]]) -> str:
+    added = sum(row[1] for row in rows)
+    removed = sum(row[2] for row in rows)
+    files = "1 file" if len(rows) == 1 else f"{len(rows)} files"
+    return f"{files}, +{added} -{removed}"
+
+
+def report(version: str, commit: str, tag: str, sources: dict[str, list[str]]) -> None:
+    rows = changed(commit, tag)
+    print(f"\n{version} -> {tag}: {totals(rows)}")
+    by_bucket: dict[str, list[tuple[str, int, int]]] = {}
+    for row in rows:
+        for bucket in buckets_of(row[0], sources):
+            by_bucket.setdefault(bucket, []).append(row)
+    crates = sorted(bucket for bucket in by_bucket if bucket not in (HOST_BUCKET, UNMAPPED_BUCKET))
+    width = max((len(row[0]) for row in rows), default=0)
+    for bucket in crates + [HOST_BUCKET, UNMAPPED_BUCKET]:
+        if bucket not in by_bucket:
+            continue
+        print(f"\n{bucket}: {totals(by_bucket[bucket])}")
+        for path, added, removed in by_bucket[bucket]:
+            print(f"  {path:<{width}} {'+' + str(added):>6} {'-' + str(removed):>6}")
+
+
+def run(tags: list[str]) -> int:
+    version, commit = read_pin()
+    sources = read_sources()
+    for tag in tags:
+        if release_key(tag) is None:
+            raise Failed(f"{tag} is not a release tag: expected MAJOR.MINOR and an optional letter")
+    print(f"pinned: tmux {version} at {commit}")
+    if not tags:
+        tags = newer_releases(version, commit)
+        print(f"newer:  {' '.join(tags) or 'none'}")
+        if not tags:
+            return 0
+    fetch(commit, tags)
+    check_sources(sources, commit)
+    for tag in tags:
+        report(version, commit, tag, sources)
+    pinned = release_key(version)
+    return EXIT_NEWER if any(release_key(tag) > pinned for tag in tags) else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="List what changed upstream since the pinned tmux, by the crate that restates it.",
+        epilog="Exits 1 when a reported release is newer than the pin, 2 when the report failed.",
+    )
+    parser.add_argument(
+        "tags",
+        nargs="*",
+        metavar="TAG",
+        help="a release to compare with the pin; with none, every newer release",
+    )
+    args = parser.parse_args()
+    try:
+        return run(args.tags)
+    except (Failed, OSError, ValueError) as error:
+        print(f"tools/upstream: {error}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,9 @@
+size 80 24
+new-pane -t %0 -x 30 -y 10 -X 10 -Y 4
+split-window -h -t %1
+split-window -v -t %1
+split-window -h -b -t %2
+split-window -v -f -t %3
+new-pane -t %0 -B none -x 20 -y 8 -X 50 -Y 10
+split-window -h -t %5
+split-window -v -b -f -t %5

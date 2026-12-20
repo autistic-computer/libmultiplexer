@@ -1,0 +1,5 @@
+size: 50 14
+set-window-option pane-border-status top
+new-pane -X 8 -Y 3 -x 16 -y 5
+set-option -p -t %1 pane-border-lines none
+new-pane -X 28 -Y 0 -x 16 -y 5

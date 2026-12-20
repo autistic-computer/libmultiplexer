@@ -1,0 +1,36 @@
+new-session -d -s acl -n main -x 80 -y 24 cat -
+server-access
+server-access -l
+server-access -a root
+server-access -a mux_no_such_user_999
+server-access -g -a mux_no_such_group_999
+server-access -a -d nobody
+server-access -r -w nobody
+server-access -a nobody
+server-access -a nobody
+server-access -l
+server-access -r nobody
+server-access -l
+server-access -w nobody
+server-access -l
+server-access -d nobody
+server-access -d nobody
+server-access -g -r root
+server-access -l
+server-access -g -w root
+server-access -l
+server-access -g -d root
+server-access -l
+show-messages -T
+show-messages -J
+show-messages -TJ
+set-option -g default-shell /bin/sh
+show-options -gv default-shell
+set-option -g default-shell /tmp
+show-options -gv default-shell
+set-option -g default-shell relative/sh
+set-option -g default-shell /nonexistent/tmux-missing-shell
+set-option -g default-shell /etc/hosts
+set-option -g default-shell /usr/bin/tmux
+set-option -g default-shell /bin/sh
+show-options -gv default-shell

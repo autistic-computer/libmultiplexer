@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "server.set-hook-R-cycle-hangs",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "cat", "-"],
+        ["set-hook", "-g", "@self", "set-hook -R @self"],
+        ["set-hook", "-R", "@self"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "hangs without a recursion bound\n"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "recursive hook: @self"
+      },
+      "why": "Direct hook execution tracks the active hook chain and returns an error when a hook invokes itself or exceeds HOOK_DEPTH_MAX instead of looping forever"
+    },
+    {
+      "id": "limit.hooks.wait-channels",
+      "decision": "fix",
+      "commands": [
+        ["wait-for", "-S", "ch1024"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many wait channels (max 1024)"
+      },
+      "why": "Wait channels are bounded at WAIT_CHANNELS_MAX (1,024); adding channel 1,025 fails cleanly instead of growing without bound"
+    },
+    {
+      "id": "limit.hooks.waiters-per-channel",
+      "decision": "fix",
+      "commands": [
+        ["wait-for", "ch"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many waiters on channel (max 1024)"
+      },
+      "why": "Waiters and lockers on one wait channel are each bounded at WAITERS_PER_CHANNEL_MAX (1,024)"
+    },
+    {
+      "id": "limit.hooks.event-waiters",
+      "decision": "fix",
+      "commands": [
+        ["wait-for", "-E", "session-created"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many event waiters (max 1024)"
+      },
+      "why": "Event waiters registered through wait-for -E are bounded at EVENT_WAITERS_MAX (1,024)"
+    },
+    {
+      "id": "limit.hooks.monitors",
+      "decision": "fix",
+      "commands": [
+        ["set-hook", "-g", "-B", "@m1024::#{session_name}", "display-message -p ok"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many hook monitors (max 1024)"
+      },
+      "why": "Active hook monitors are bounded at HOOK_MONITORS_MAX (1,024)"
+    },
+    {
+      "id": "limit.hooks.channel-name-bytes",
+      "decision": "fix",
+      "commands": [
+        ["wait-for", "-S", "<1025-byte name>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "wait channel name too long (1025 bytes, max 1024)"
+      },
+      "why": "Wait channel names are bounded at WAIT_CHANNEL_NAME_BYTES_MAX (1,024 bytes)"
+    },
+    {
+      "id": "limit.hooks.wait-verbose-lines",
+      "decision": "fix",
+      "commands": [
+        ["wait-for", "-E", "-v", "-F", "0", "window-renamed"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many verbose wait lines (max 4096)"
+      },
+      "why": "Buffered verbose lines for one wait-for -E -v waiter are bounded at WAIT_VERBOSE_LINES_MAX (4,096)"
+    },
+    {
+      "id": "limit.hooks.parked-waits",
+      "decision": "fix",
+      "commands": [
+        ["wait-for", "ch"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many parked waits (max 1024)"
+      },
+      "why": "Total parked wait-for entries across all clients are bounded at PARKED_WAITS_MAX (1,024)"
+    }
+  ]
+}

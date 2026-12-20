@@ -1,0 +1,6 @@
+size: 50 12
+engine-only: true
+set-option -g status off
+set-option -g status-position top
+set-option -g message-style fg=black,bg=yellow,fill=yellow
+display-message -d 0 "TOP MSG"

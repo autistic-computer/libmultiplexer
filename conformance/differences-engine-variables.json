@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "server.list-panes-format-overwrites-sort-array",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "a", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["split-window", "-db", "-t", "a:0", "cat", "-"],
+        ["list-panes", "-t", "a:0", "-f", "#{==:#{pane_index},0}", "-F", "#{P:#{pane_id};}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "%0;%1;\n%0;%1;\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "%0;%1;"
+        ]
+      },
+      "why": "list-panes owns its sorted pane list so a nested pane format loop never overwrites the outer iteration order"
+    },
+    {
+      "id": "server.list-windows-format-overwrites-sort-array",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "a", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["new-window", "-d", "-t", "a:1", "-n", "w1", "cat", "-"],
+        ["list-windows", "-t", "a", "-O", "order", "-r", "-f", "#{==:#{window_index},1}", "-F", "session #{W:#{window_index};}"],
+        ["list-windows", "-a", "-O", "order", "-r", "-f", "#{==:#{window_index},1}", "-F", "all #{W:#{window_index};}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "session 0;1;\nsession 0;1;\nall 0;1;\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "session 0;1;",
+          "all 0;1;"
+        ]
+      },
+      "why": "list-windows owns its sorted winlink list so a nested window format loop never overwrites the per-session outer iteration order"
+    },
+    {
+      "id": "server.list-sessions-format-overwrites-sort-array",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "a", "-n", "w0", "-x", "80", "-y", "24", "cat", "-"],
+        ["new-session", "-d", "-s", "b", "cat", "-"],
+        ["list-sessions", "-O", "index", "-r", "-f", "#{==:#{session_name},b}", "-F", "#{S:#{session_name};}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "a;b;\na;b;\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "a;b;"
+        ]
+      },
+      "why": "list-sessions owns its sorted session list so a nested session format loop never overwrites the outer iteration order"
+    }
+  ]
+}

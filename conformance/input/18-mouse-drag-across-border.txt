@@ -1,0 +1,13 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: split-window -h
+setup: select-pane -t 0
+bind: -T root MouseDown1Pane down1_pane
+bind: -T root MouseDrag1Pane drag1_pane
+bind: -T root MouseDrag1Border drag1_border
+bind: -T root MouseDragEnd1Pane dragend1_pane
+mouse: down 1 10 5
+mouse: drag 1 20 5
+mouse: drag 1 40 5
+mouse: drag 1 50 5
+mouse: up 1 50 5

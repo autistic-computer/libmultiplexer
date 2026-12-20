@@ -1,0 +1,2 @@
+size: 10 8
+set-option status-format[0] '#[align=centre]CC#[list=on align=centre]12345678#[nolist]'

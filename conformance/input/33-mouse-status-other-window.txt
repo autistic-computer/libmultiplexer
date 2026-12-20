@@ -1,0 +1,10 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: new-window -d -n w1 -e MUX_PANE_INIT=1000,1006
+setup: set-option -g status-format[0] "#[range=window|0]WIN0#[norange] #[range=window|1]WIN1#[norange]"
+bind: -T root MouseDown1Status down1_status
+mouse: down 1 1 23
+mouse: up 1 1 23
+wait: 500
+mouse: down 1 6 23
+mouse: up 1 6 23

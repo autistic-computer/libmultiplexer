@@ -1,0 +1,32 @@
+size: 60 18
+set-option status off
+set-window-option window-size manual
+resize-window -x 59 -y 17
+set-window-option pane-border-lines single
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+split-window -h
+select-layout tiled
+select-pane -t 11
+expect-owner: 17 25 10
+expect-owner: 17 50 11
+expect-owner: 14 39 11
+expect-owner: 14 59 11

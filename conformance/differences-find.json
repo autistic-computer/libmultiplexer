@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "find.active-session-unset",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0"],
+        ["display-message", "-p", "-t", "@", "#{session_id}|#{window_id}|#{window_index}|#{pane_id}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "|@0|0|%0\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "$0|@0|0|%0"
+        ]
+      },
+      "why": "Resolving @, {active} or {current} from an attached client fills the attached session alongside its current link, window and active pane instead of leaving the session unset"
+    },
+    {
+      "id": "find.active-server-exit",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0"],
+        ["list-windows", "-t", "@", "-F", "#{session_id}"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "$0"
+        ]
+      },
+      "why": "Resolving @, {active} or {current} for a session-type command from an attached client supplies the attached session instead of leaving the session null and stopping the server"
+    },
+    {
+      "id": "find.canfail-partial-state",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0"],
+        ["new-window", "-d", "-t", "$0:1", "-n", "w1"],
+        ["display-message", "-p", "-t", "s0:1.%0", "#{session_id}|#{window_id}|#{window_index}|#{pane_id}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "$0|@1|1|%0\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "$0|@1|1|%1"
+        ]
+      },
+      "why": "A failed can-fail lookup discards a pane from another window instead of leaving a partial state that pairs a window with a foreign pane"
+    },
+    {
+      "id": "find.link-window-breaks-mark",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0"],
+        ["new-session", "-d", "-s", "s1", "-n", "w1"],
+        ["select-pane", "-m", "-t", "$0:0.%0"],
+        ["link-window", "-d", "-s", "$0:0", "-t", "$1:5"],
+        ["list-windows", "-t", "~", "-F", "#{session_id}|#{window_id}|#{window_index}"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "no marked target\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "$0|@0|0"
+        ]
+      },
+      "why": "Linking a marked window into another session keeps the mark on its original session, link and pane instead of moving the link pointer across sessions and breaking ~"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+size: 30 10
+set-option status-format[0] '#[align=left]界界#[list=on align=centre]#[list=left-marker]<#[list=right-marker]>#[list=on]0:日本語 1:テスト #[list=focus]2:漢字#[list=on] 3:終わり 4:最後#[nolist]#[align=right]界'

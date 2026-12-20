@@ -1,0 +1,23 @@
+[package]
+name = "multiplexer-driver-input"
+description = "Conformance driver for multiplexer-input comparing client key and mouse routing against tmux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "input-driver"
+path = "src/main.rs"
+
+[dependencies]
+multiplexer-engine = { path = "../../crates/multiplexer-engine" }
+multiplexer-input = { path = "../../crates/multiplexer-input" }
+multiplexer-state = { path = "../../crates/multiplexer-state" }
+multiplexer-text = { path = "../../crates/multiplexer-text" }
+multiplexer-view = { path = "../../crates/multiplexer-view" }
+
+[lints]
+workspace = true

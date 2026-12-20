@@ -1,0 +1,12 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: split-window -h
+setup: select-pane -t 1
+bind: -T root MouseDown1Border down1_border
+bind: -T root MouseUp1Border up1_border
+bind: -T root MouseDown1Pane down1_pane
+mouse: down 1 40 5
+mouse: up 1 40 5
+wait: 650
+mouse: down 1 40 18
+mouse: up 1 40 18

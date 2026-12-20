@@ -1,0 +1,20 @@
+{
+  "chooser": "customize",
+  "engine_only": true,
+  "flags": ["-f", "#{==:#{option_name},@jobopt}"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "@jobopt", "#(echo hi)"]
+  ],
+  "actions": [
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "wait", "ms": 200},
+    {"kind": "key", "key": "Up"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

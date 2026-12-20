@@ -1,0 +1,375 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "parse.escaped-nul-truncates",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "send-keys \"a\\000\\377b\""
+        ],
+        [
+          "show-options",
+          "-sv",
+          "default-client-command"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "send-keys a\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "send-keys a\\000\\377b"
+        ]
+      },
+      "why": "a byte is a byte: an escaped NUL stays in the word instead of truncating it at the first zero byte"
+    },
+    {
+      "id": "parse.byte-ff-as-eof",
+      "decision": "fix",
+      "commands_hex": [
+        [
+          "7365742d6f7074696f6e",
+          "2d73",
+          "64656661756c742d636c69656e742d636f6d6d616e64",
+          "646973706c61792d6d657373616765206120ffff20646973706c61792d6d6573736167652062"
+        ],
+        [
+          "73686f772d6f7074696f6e73",
+          "2d7376",
+          "64656661756c742d636c69656e742d636f6d6d616e64"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "display-message a\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "command display-message: too many arguments (need at most 1)"
+      },
+      "why": "a byte is a byte: 0xff is treated as an ordinary byte instead of EOF from signed-char widening"
+    },
+    {
+      "id": "parse.unicode-above-max",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "display-message \"\\U00110000\""
+        ],
+        [
+          "show-options",
+          "-sv",
+          "default-client-command"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout_hex": "646973706c61792d6d65737361676520f49080800a",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "invalid \\U argument"
+      },
+      "why": "\\U rejects code points above U+10FFFF with tmux's invalid escape error instead of encoding non-Unicode UTF-8"
+    },
+    {
+      "id": "parse.nul-ends-percent-keyword",
+      "decision": "fix",
+      "commands": [
+        [
+          "source-file",
+          "-n",
+          "-v",
+          "-"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "-:1: list-sessions\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "-:2: syntax error"
+        ]
+      },
+      "why": "a byte is a byte: a NUL byte does not terminate a % directive keyword in a sourced file"
+    },
+    {
+      "id": "parse.nul-protects-quoted-hash",
+      "decision": "fix",
+      "commands": [
+        [
+          "source-file",
+          "-n",
+          "-v",
+          "-"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "-:3: display-message \"a\\n#\"\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "-:3: display-message a\\n\\nb"
+        ]
+      },
+      "why": "a byte is a byte: a NUL byte after # in a multiline quoted string does not suppress comment stripping or truncate the word"
+    },
+    {
+      "id": "limit.parse.arguments",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "list-sessions x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x"
+        ]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "command list-sessions: too many arguments (need at most 0)\n"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many arguments (max 1024)"
+      },
+      "why": "bounded parser: a command is capped at 1024 arguments (boundary: 1025 words)"
+    },
+    {
+      "id": "limit.parse.command-bytes",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nB=${A}${A}${A}${A}${A}${A}${A}${A}${A}${A}\nC=${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}\n%if 0\ndisplay-message ${C}${C}${C}${C}${B}${A}${A}${A}${A}${A}aaaaaaaaaaaaaaaaaaaaaa\n%endif"
+        ],
+        [
+          "show-options",
+          "-sv",
+          "default-client-command"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "command is too long"
+      },
+      "why": "bounded parser: expanded words in one command are capped at 65536 bytes (boundary: 65537 bytes)"
+    },
+    {
+      "id": "limit.parse.input-bytes",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nB=${A}${A}${A}${A}${A}${A}${A}${A}${A}${A}\nC=${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}${B}\n%if 0\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${C}\ndisplay-message ${B}${B}${B}${B}${B}${B}${A}${A}${A}${A}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n%endif"
+        ],
+        [
+          "show-options",
+          "-sv",
+          "default-client-command"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "input exceeds byte limit"
+      },
+      "why": "bounded parser: total expanded word bytes across a parse and its aliases are capped at 1048576 bytes (boundary: 1048577 bytes)"
+    },
+    {
+      "id": "limit.parse.file-bytes",
+      "decision": "fix",
+      "commands": [
+        [
+          "source-file",
+          "-n",
+          "-v",
+          "-"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "-:1: file is too large"
+        ]
+      },
+      "why": "bounded parser: source-file input is capped at 1048576 bytes (boundary: stdin is # followed by 1048575 a bytes and newline, 1048577 bytes)"
+    },
+    {
+      "id": "limit.parse.commands",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "command-alias[0]",
+          "c=ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls;ls"
+        ],
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;c;ls"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many commands"
+      },
+      "why": "bounded parser: total commands produced by a parse are capped at 65536 (boundary: 65537 commands via 64 expansions of a 1024-command alias plus one command)"
+    },
+    {
+      "id": "limit.parse.env-vars",
+      "decision": "fix",
+      "commands": [
+        [
+          "source-file",
+          "-"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "-:4097: too many environment variables (max 4096)"
+      },
+      "why": "bounded parser: parse environment is capped at 4096 variables (boundary: stdin has V0=1 through V4096=1, 4097 assignments)"
+    },
+    {
+      "id": "limit.parse.block-depth",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { list-sessions } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }"
+        ],
+        [
+          "show-options",
+          "-sv",
+          "default-client-command"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { if-shell -F 1 { list-sessions } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "block nesting limit exceeded"
+      },
+      "why": "bounded parser: nested command blocks are capped at depth 64 (boundary: 65 nested if-shell blocks)"
+    },
+    {
+      "id": "limit.parse.condition-depth",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\n%if 1\nlist-sessions\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n%endif\n"
+        ],
+        [
+          "show-options",
+          "-sv",
+          "default-client-command"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "list-sessions\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "conditional nesting limit exceeded"
+      },
+      "why": "bounded parser: nested %if blocks are capped at depth 64 (boundary: 65 nested %if/%endif pairs)"
+    },
+    {
+      "id": "limit.parse.format-depth",
+      "decision": "fix",
+      "commands": [
+        [
+          "set-option",
+          "-s",
+          "default-client-command",
+          "%if #{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{#{1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}\nlist-sessions\n%endif"
+        ],
+        [
+          "show-options",
+          "-sv",
+          "default-client-command"
+        ]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "format nesting limit exceeded"
+      },
+      "why": "bounded parser: nested #{...} formats in conditions are capped at depth 100 (boundary: 101 nested #{ blocks)"
+    }
+  ]
+}

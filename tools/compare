@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2029
+set -euo pipefail
+
+if [ "$#" -lt 2 ]; then
+  echo "usage: tools/compare HARNESS DRIVER [HARNESS_ARGS...]" >&2
+  echo "  HARNESS  a file in tmuxspec's compat directory, or a script path in this tree" >&2
+  echo "  DRIVER   a binary of this workspace, or - to run the harness with no model" >&2
+  exit 2
+fi
+
+harness="$1"
+driver="$2"
+shift 2
+
+reads_corpus() {
+  if [ "${harness##*/}" = server_corpus.py ]; then
+    return 0
+  fi
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --corpus)
+        if [ "$#" -lt 2 ] || [[ "$2" == -* ]]; then
+          return 0
+        fi
+        ;;
+      --corpus=) return 0 ;;
+    esac
+    shift
+  done
+  return 1
+}
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+org="$(dirname -- "$(dirname -- "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")")"
+if [ -z "${MUX_REF_HOST:-}" ]; then
+  echo "tools/compare: set MUX_REF_HOST to the ssh name of the reference machine, or to local on that machine" >&2
+  exit 2
+fi
+host="$MUX_REF_HOST"
+tree="${MUX_REF_TREE:-$(basename -- "$root")}"
+if [ -n "${MUX_TMUXSPEC:-}" ]; then
+  tmuxspec="$MUX_TMUXSPEC"
+elif [ -d "$org/tmuxspec" ]; then
+  tmuxspec="$org/tmuxspec"
+else
+  echo "tools/compare: no tmuxspec checkout at $org/tmuxspec; set MUX_TMUXSPEC" >&2
+  exit 2
+fi
+tmuxspec_commit="$(cat "$root/tools/reference/tmuxspec.commit")"
+corpus_commit="$(cat "$root/tools/reference/corpus.commit")"
+corpus_path=compat/scenarios
+corpus_dir=corpus
+harness_base="${harness##*/}"
+run="$(date -u +%Y%m%dT%H%M%SZ)-${harness_base%.py}-$$"
+remote=".cache/libmultiplexer/ref"
+
+if [ "$host" = local ]; then
+  on_host() { bash -c "$*"; }
+  host_dir="$HOME/$remote"
+else
+  on_host() { ssh "$host" "$@"; }
+  host_dir="$host:$remote"
+fi
+
+remote_commit() {
+  on_host "cat \$HOME/$remote/$1/.commit 2>/dev/null || true"
+}
+
+on_host "mkdir -p \$HOME/$remote/trees/$tree \$HOME/$remote/out"
+
+if [ "$(remote_commit tmuxspec)" != "$tmuxspec_commit" ]; then
+  git -C "$tmuxspec" archive "$tmuxspec_commit" |
+    on_host "rm -rf \$HOME/$remote/tmuxspec && mkdir -p \$HOME/$remote/tmuxspec && tar -x -C \$HOME/$remote/tmuxspec && echo $tmuxspec_commit > \$HOME/$remote/tmuxspec/.commit"
+fi
+
+if reads_corpus "$@" && [ "$(remote_commit "$corpus_dir")" != "$corpus_commit" ]; then
+  if [ ! -d "${MUX_CORPUS:-}" ]; then
+    echo "tools/compare: this run reads the scenario corpus, and the reference machine does not hold it at commit $corpus_commit; set MUX_CORPUS to a git checkout that has $corpus_path at that commit" >&2
+    exit 2
+  fi
+  git -C "$MUX_CORPUS" archive "$corpus_commit" "$corpus_path" |
+    on_host "rm -rf \$HOME/$remote/$corpus_dir && mkdir -p \$HOME/$remote/$corpus_dir && tar -x -C \$HOME/$remote/$corpus_dir && echo $corpus_commit > \$HOME/$remote/$corpus_dir/.commit"
+fi
+
+rsync --archive --delete --exclude /target --exclude /.git "$root/" "$host_dir/trees/$tree/"
+
+status=0
+on_host bash -s -- "$remote" "$tree" "$tmuxspec_commit" "$run" "$harness" "$driver" "$corpus_dir/$corpus_path" "$@" <<'REMOTE' || status=$?
+set -euo pipefail
+export PATH="/usr/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+ref="$HOME/$1"
+tree="$ref/trees/$2"
+tmuxspec_commit="$3"
+run="$4"
+harness="$5"
+driver="$6"
+corpus="$ref/$7"
+shift 7
+
+bash "$tree/tools/reference/setup.sh" "$ref/tools" >"$ref/out/setup.log" 2>&1 || {
+  tail -n 40 "$ref/out/setup.log" >&2
+  exit 3
+}
+
+model=()
+if [ "$driver" != "-" ]; then
+  (cd "$tree" && cargo build --quiet --release --bin "$driver")
+  model=(--model "$tree/target/release/$driver")
+fi
+
+mkdir -p "$ref/out/$run"
+out="$ref/out/$run"
+export MUX_DIFFERENCES_LOG="$ref/out/$run/differences.jsonl"
+if [ "${harness##*/}" = storestest.py ]; then
+  out="$ref/out/$run/stores.json"
+fi
+cd "$ref/tmuxspec"
+if [[ "$harness" == */* ]]; then
+  script="$tree/$harness"
+else
+  script="compat/$harness"
+fi
+args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --cases)
+      if [ "$#" -ge 2 ]; then
+        val="$2"
+        if [[ "$val" != /* ]]; then
+          val="$tree/$val"
+        fi
+        args+=(--cases "$val")
+        shift 2
+      else
+        args+=("$1")
+        shift
+      fi
+      ;;
+    --cases=*)
+      val="${1#--cases=}"
+      if [[ "$val" != /* ]]; then
+        val="$tree/$val"
+      fi
+      args+=("--cases=$val")
+      shift
+      ;;
+    --corpus)
+      if [ "${harness##*/}" = difftest.py ] && { [ "$#" -lt 2 ] || [[ "$2" == -* ]]; }; then
+        args+=(--corpus "$corpus")
+      else
+        args+=("$1")
+      fi
+      shift
+      ;;
+    *)
+      args+=("$1")
+      shift
+      ;;
+  esac
+done
+diff_env=()
+if [ "$driver" != "-" ]; then
+  diff_env=(MUX_DIFFERENCES_LOG="$ref/out/$run/differences.jsonl")
+fi
+env -u TMUX -u TMUX_PANE TMUXSPEC_REPO_COMMIT="$tmuxspec_commit" TMUXSPEC_CORPUS="$corpus" ${diff_env[@]+"${diff_env[@]}"} \
+  python3 "$script" --tmux "$ref/tools/tmux/bin/tmux" ${model[@]+"${model[@]}"} ${args[@]+"${args[@]}"} --out "$out"
+REMOTE
+
+mkdir -p "$root/target/compare"
+rsync --archive "$host_dir/out/$run/" "$root/target/compare/$run/" 2>/dev/null || true
+echo "report: target/compare/$run" >&2
+exit "$status"

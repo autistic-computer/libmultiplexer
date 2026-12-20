@@ -1,0 +1,8 @@
+size: 80 24
+setup: set-option -g prefix2 C-a
+bind: -T prefix k prefix_k
+key: C-b
+key: k
+key: C-a
+key: k
+key: k

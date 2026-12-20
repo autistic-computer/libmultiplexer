@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2029
+set -euo pipefail
+
+if [ "$#" -ne 2 ]; then
+  echo "usage: tools/fuzz TARGET SECONDS" >&2
+  exit 2
+fi
+
+target="$1"
+seconds="$2"
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+if [ -z "${MUX_REF_HOST:-}" ]; then
+  echo "tools/fuzz: set MUX_REF_HOST to the ssh name of the reference machine, or to local on that machine" >&2
+  exit 2
+fi
+host="$MUX_REF_HOST"
+tree="${MUX_REF_TREE:-$(basename -- "$root")}"
+remote=".cache/libmultiplexer/ref"
+
+if [ "$host" = local ]; then
+  on_host() { bash -c "$*"; }
+  host_dir="$HOME/$remote"
+else
+  on_host() { ssh "$host" "$@"; }
+  host_dir="$host:$remote"
+fi
+
+on_host "mkdir -p \$HOME/$remote/trees/$tree"
+
+rsync --archive --delete \
+  --exclude /target \
+  --exclude /.git \
+  --exclude /fuzz/target \
+  --exclude /fuzz/corpus \
+  --exclude /fuzz/artifacts \
+  "$root/" "$host_dir/trees/$tree/"
+
+on_host bash -s -- "$remote" "$tree" "$target" "$seconds" <<'REMOTE'
+set -euo pipefail
+ref="$HOME/$1"
+tree="$ref/trees/$2"
+target="$3"
+seconds="$4"
+export PATH="$ref/tools/cargo/bin:/usr/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+cd "$tree"
+cargo +nightly fuzz run "$target" -- -max_total_time="$seconds"
+REMOTE

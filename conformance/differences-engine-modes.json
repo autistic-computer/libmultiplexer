@@ -1,0 +1,232 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "modes.copy-incremental-empty-argument",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["copy-mode", "-t", "%0"],
+        ["send-keys", "-t", "%0", "-X", "search-forward-incremental", ""]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "reads out of bounds past the terminating NUL byte of the empty argument after prefix = *arg0++ in window_copy_cmd_search_forward_incremental (window-copy.c:3006, 3011, 3019) and window_copy_cmd_search_backward_incremental (window-copy.c:2949, 2954, 2962)"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "command search-forward-incremental: empty incremental search argument"
+      },
+      "why": "search-forward-incremental and search-backward-incremental require a one-byte prefix before the search pattern; tmux reads past the NUL byte on an empty argument, so the engine rejects empty arguments with a typed error"
+    },
+    {
+      "id": "limit.modes.prompt-history-entries",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["command-prompt", "-b"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "accepts prompt-history-limit up to INT_MAX (2147483647) in options-table.c:525-532 and stores that many history entries per prompt type in prompt-history.c:186-220"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "prompt history entries 4097 exceeds maximum 4096"
+      },
+      "why": "PromptHistory bounds entries per prompt type at HISTORY_ENTRIES_MAX (4096) in try_new and set_limit; the engine refuses prompt-history-limit above 4096 instead of allocating up to INT_MAX entries"
+    },
+    {
+      "id": "limit.engine.pane-modes",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["copy-mode", "-t", "%0"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "keeps stacked pane modes in an unbounded TAILQ in window_pane_set_mode (window.c:1744-1781)"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many pane modes"
+      },
+      "why": "per-pane mode stacks are bounded by PANE_MODES_MAX (16) per docs/budget.md"
+    },
+    {
+      "id": "limit.modes.popup-title-bytes",
+      "decision": "fix",
+      "commands": [
+        ["display-popup", "-T", "<65537 bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "expands and duplicates popup titles without a byte cap in cmd-display-menu.c:663 and popup.c:521, and clips at draw time"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "popup title too long (max 65536 bytes)"
+      },
+      "why": "Popup titles are bounded by POPUP_TITLE_BYTES_MAX (65536 bytes) per docs/budget.md and return an error reply instead of growing without bound"
+    },
+    {
+      "id": "modes.popup-narrow-title-underflow",
+      "decision": "fix",
+      "commands": [
+        ["display-popup", "-w", "3", "-h", "4", "-T", "X", "cat"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "computes unsigned nx - 4 in screen_write_box (screen-write.c:925-929), which wraps to UINT_MAX when nx is 3 and draws the title over the right border corner"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "A 3-column bordered box has no room between its borders and corners for a title; saturating nx - 4 to 0 prevents unsigned underflow and leaves the border intact"
+    },
+    {
+      "id": "modes.popup-modify-exited-border-crash",
+      "decision": "fix",
+      "commands": [
+        ["display-popup", "-c", "c0", "true"],
+        ["display-popup", "-c", "c0", "-B"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly\n",
+        "behavior": "popup_modify (popup.c:541-549) passes NULL pd->job to job_resize (job.c:291-295) after popup_job_complete_cb (popup.c:498) clears pd->job, dereferencing NULL and ending the server"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Modifying the border of a popup whose program has already exited updates the frame without dereferencing a missing job or requesting a terminal resize"
+    },
+    {
+      "id": "modes.popup-modify-border-zero-size",
+      "decision": "fix",
+      "commands": [
+        ["display-popup", "-c", "c0", "-B", "-w", "2", "-h", "4", "cat"],
+        ["display-popup", "-c", "c0", "-b", "single"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "popup_modify (popup.c:545-549) subtracts 2 from pd->sx and pd->sy without checking pd->sx > 2 && pd->sy > 2, passing 0 (or unsigned wraparound) to screen_resize and job_resize"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Adding borders to a 2-column or 2-row borderless popup updates the border style and skips ResizePopup when no positive inner dimensions exist, matching popup_resize_cb (popup.c:317)"
+    },
+    {
+      "id": "modes.popup-pane-left-underflow",
+      "decision": "fix",
+      "commands": [
+        ["display-popup", "-c", "c0", "-x", "P", "cat"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "cmd_display_menu_get_position (cmd-display-menu.c:228) formats unsigned wp->xoff - ox, which wraps past UINT_MAX when the pane starts left of the viewport offset and clamps the popup to the right edge"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Unsigned subtraction when wp->xoff < ox is C wraparound; clamping popup_pane_left at 0 places the popup at the left edge instead of jumping to the right edge"
+    },
+    {
+      "id": "modes.popup-mouse-bottom-underflow",
+      "decision": "fix",
+      "commands": [
+        ["display-popup", "-c", "c0", "-y", "#{popup_mouse_bottom}", "cat"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "cmd_display_menu_get_position (cmd-display-menu.c:202-217) computes unsigned event->m.y - h and event->m.y - h / 2 before storing into signed long n, so values below zero wrap to large unsigned numbers and clamp to the bottom"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Signed subtraction clamps negative mouse-relative positions to 0 instead of wrapping unsigned integers and sending the popup to the bottom edge"
+    },
+    {
+      "id": "modes.popup-mouse-border-underflow",
+      "decision": "fix",
+      "commands": [
+        ["drag mouse from inside a bordered popup onto its left or top border"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "popup_key_cb (popup.c:444-445) computes unsigned px = m->x - pd->px - 1 and py = m->y - pd->py - 1 when m->x == pd->px or m->y == pd->py, wrapping to UINT_MAX so 1-based mouse output reports coordinate 0"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Clamping inner popup mouse coordinates at 0 avoids unsigned underflow and reports 1-based coordinate 1 at the inner edge"
+    },
+    {
+      "id": "modes.popup-drag-start-outside-underflow",
+      "decision": "fix",
+      "commands": [
+        ["Alt-left drag starting outside a popup's left or top edge and entering the popup"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "popup_key_cb (popup.c:425-426) computes unsigned pd->dx = m->lx - pd->px and pd->dy = m->ly - pd->py when the drag started outside the popup, wrapping dx/dy to large unsigned values so popup_handle_drag (popup.c:333-344) snaps the popup to 0"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Saturating the drag anchor offset at 0 avoids unsigned wraparound instead of snapping the popup to coordinate 0"
+    },
+    {
+      "id": "modes.popup-focus-does-not-close-any-key",
+      "decision": "fix",
+      "commands": [
+        ["display-popup", "-c", "c0", "-k", "true"],
+        ["send ClientFocus event to c0"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "behavior": "popup_key_cb (popup.c:434-436) closes an exited -k popup on any key except mouse and paste, including KEYC_FOCUS_IN and KEYC_FOCUS_OUT which tmux delivers through the key callback"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "A terminal focus change is not a key the user pressed, so an exited -k popup stays open across focus events"
+    }
+  ]
+}

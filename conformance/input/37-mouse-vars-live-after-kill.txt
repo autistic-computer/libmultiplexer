@@ -1,0 +1,12 @@
+size: 80 24
+engine-only: true
+setup: set-option -g mouse on
+setup: split-window -h
+setup: select-pane -t 0
+setup: set-option -g status-format[0] "#[range=left]LEFT#[norange]"
+bind-cmd: -T root MouseDown1Pane 'set-option -gFa @hits "before|#{mouse_x}|#{mouse_y}|#{mouse_pane}," ; kill-pane -t = ; set-option -gFa @hits "after|#{mouse_x}|#{mouse_y}|#{mouse_pane},"'
+bind-cmd: -T root MouseDown1StatusLeft 'set-option -gFa @hits "status|#{mouse_status_line}|#{mouse_status_range}|#{mouse_x}|#{mouse_y},"'
+mouse: down 1 50 10
+mouse: up 1 50 10
+mouse: down 1 2 23
+mouse: up 1 2 23

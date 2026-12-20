@@ -1,0 +1,16 @@
+{
+  "chooser": "tree-windows",
+  "flags": [
+    "-F",
+    "#{?pane_format,#{pane_id}#{pane_flags},window_format,#{window_name}#{window_flags},#{session_windows} windows}"
+  ],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "status-interval", "0"]
+  ],
+  "actions": [
+    {"kind": "command", "argv": ["new-window", "-d", "-t", "alpha", "-n", "added", "sleep 300"]},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

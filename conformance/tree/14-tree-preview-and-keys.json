@@ -1,0 +1,29 @@
+{
+  "chooser": "tree-panes",
+  "setup": [
+    ["new-session", "-d", "-s", "a'b", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-window", "-t", "a'b", "-n", "win1", "sleep 300"],
+    ["split-window", "-t", "a'b:1", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "bwin", "-x", "80", "-y", "24", "sleep 300"],
+    ["select-window", "-t", "a'b:0"]
+  ],
+  "attach": "a'b",
+  "target_pane": "a'b:0.0",
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "v"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "v"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "v"},
+    {"kind": "key", "key": "i"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "G"},
+    {"kind": "key", "key": "H"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "g"},
+    {"kind": "key", "key": "Enter"}
+  ]
+}

@@ -1,0 +1,6 @@
+kind prompt
+mode emacs
+type command
+flags bspace_exit
+initial a
+keys BSpace BSpace

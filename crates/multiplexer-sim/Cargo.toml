@@ -1,0 +1,27 @@
+[package]
+name = "multiplexer-sim"
+version.workspace = true
+description = "Fake host simulator for testing libmultiplexer"
+edition.workspace = true
+keywords.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+rustdoc-args = [
+    "--generate-link-to-definition",
+    "--generate-macro-expansion",
+    "--extern-html-root-url=core=https://doc.rust-lang.org",
+    "--extern-html-root-url=alloc=https://doc.rust-lang.org",
+    "--extern-html-root-url=std=https://doc.rust-lang.org",
+]
+
+[dependencies]
+multiplexer-engine.workspace = true
+multiplexer-state.workspace = true
+
+[lints]
+workspace = true

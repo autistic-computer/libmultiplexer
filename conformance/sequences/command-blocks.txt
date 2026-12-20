@@ -1,0 +1,12 @@
+new-session -d -s blk -n main -x 80 -y 24 cat -
+display-message -p { display-message -p inner }
+set-option -g @blk { rename-window foo ; select-pane -t 0 }
+show-options -gv @blk
+set-buffer -b b0 { display-message hi }
+show-buffer -b b0
+rename-window -t blk:0 { new-window }
+display-message -p -t blk:0 '#{window_name}'
+bind-key -T root M-z { display-message -p ok }
+list-keys -T root M-z
+set-hook -g @hblk { display-message -p hooked }
+show-hooks -g

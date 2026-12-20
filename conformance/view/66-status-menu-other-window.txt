@@ -1,0 +1,11 @@
+size: 60 16
+engine-only: true
+expect-range: 0 0 2 window|0
+expect-range: 0 3 5 window|1
+set-option -g mouse on
+set-option -g status-format[0] "#[range=window|0]W0#[norange] #[range=window|1]W1#[norange]"
+new-window -d -t s0:1 -n one
+resize-window -t s0:1 -x 20 -y 6
+set-window-option -t s0:1 menu-style fg=white,bg=blue
+set-window-option -t s0:1 menu-border-lines double
+mouse: down 3 3 15

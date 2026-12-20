@@ -1,0 +1,10 @@
+size: 80 24
+engine-only: true
+setup: set-option -g mouse on
+setup: split-window -h -e MUX_PANE_INIT=1000
+setup: split-window -v -e MUX_PANE_INIT=1000,1006
+bind-cmd: -T root MouseDown1Pane send-keys -M
+mouse: down 1 50 4
+mouse: up 1 50 4
+mouse: down 1 50 16
+mouse: up 1 50 16

@@ -1,0 +1,10 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: set-option -g status-format[0] "#[range=left]LEFT#[norange] REST"
+bind: -T root MouseDown1StatusLeft down1_left
+bind: -T root MouseDrag1StatusLeft drag1_left
+bind: -T root MouseDragEnd1Pane dragend1_pane
+mouse: down 1 2 23
+mouse: drag 1 10 20
+mouse: drag 1 15 15
+mouse: up 1 15 15

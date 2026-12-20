@@ -1,0 +1,14 @@
+size: 80 24
+pre-setup: set-option -s terminal-overrides[0] "*:Enbp@"
+setup: set-option -g assume-paste-time 1800
+bind: -T root a root_a
+wait: 1200
+key: a
+wait: 1200
+key: a
+wait: 1200
+key: a
+wait: 200
+key: a
+wait: 200
+key: a

@@ -1,0 +1,33 @@
+{
+  "chooser": "tree-panes",
+  "width": 80,
+  "height": 20,
+  "setup": [
+    ["new-session", "-d", "-s", "s0", "-n", "w0", "-x", "80", "-y", "20", "sleep 300"],
+    ["new-window", "-t", "s0", "-n", "w1", "sleep 300"],
+    ["new-window", "-t", "s0", "-n", "w2", "sleep 300"],
+    ["new-session", "-d", "-s", "s1", "-n", "w0", "-x", "80", "-y", "20", "sleep 300"],
+    ["new-window", "-t", "s1", "-n", "w1", "sleep 300"],
+    ["new-session", "-d", "-s", "s2", "-n", "w0", "-x", "80", "-y", "20", "sleep 300"],
+    ["new-window", "-t", "s2", "-n", "w1", "sleep 300"],
+    ["new-session", "-d", "-s", "s3", "-n", "w0", "-x", "80", "-y", "20", "sleep 300"],
+    ["select-window", "-t", "s0:0"]
+  ],
+  "attach": "s0",
+  "target_pane": "s0:0.0",
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "NPage"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "G"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "PPage"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "g"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "M-a"}
+  ]
+}

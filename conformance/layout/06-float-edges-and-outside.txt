@@ -1,0 +1,23 @@
+size 80 24
+new-pane -t %0 -x 24 -y 8 -X 10 -Y 4
+move-pane -t %1 -P top-left
+move-pane -t %1 -P top-center
+move-pane -t %1 -P top-right
+move-pane -t %1 -P center-left
+move-pane -t %1 -P center
+move-pane -t %1 -P center-right
+move-pane -t %1 -P bottom-left
+move-pane -t %1 -P bottom-center
+move-pane -t %1 -P bottom-right
+move-pane -t %1 -P top-left-center
+move-pane -t %1 -P top-right-center
+move-pane -t %1 -P bottom-left-center
+move-pane -t %1 -P bottom-right-center
+move-pane -t %1 -X -10 -Y -3
+resize-window -x 70 -y 22
+move-pane -t %1 -X -50 -Y -20
+resize-window -x 68 -y 20
+move-pane -t %1 -X 60 -Y 16
+resize-window -x 66 -y 18
+move-pane -t %1 -X 66 -Y 18
+resize-window -x 64 -y 16

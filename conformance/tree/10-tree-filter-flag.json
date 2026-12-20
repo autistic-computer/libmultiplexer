@@ -1,0 +1,18 @@
+{
+  "chooser": "tree-sessions",
+  "flags": ["-f", "#{==:#{session_name},beta}"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "w1", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "gamma", "-n", "w2", "-x", "80", "-y", "24", "sleep 300"]
+  ],
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "c"},
+    {"kind": "rebuild_clear"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Enter"}
+  ]
+}

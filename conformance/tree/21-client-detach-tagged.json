@@ -1,0 +1,29 @@
+{
+  "chooser": "client",
+  "flags": ["-O", "size", "-F", "#{client_width}x#{client_height}:#{session_name}"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "s1", "-n", "w1", "-x", "90", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "s2", "-n", "w2", "-x", "100", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "s3", "-n", "w3", "-x", "110", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "s4", "-n", "w4", "-x", "120", "-y", "24", "sleep 300"]
+  ],
+  "extra_clients": [
+    {"session": "s1", "width": 90, "height": 24},
+    {"session": "s2", "width": 100, "height": 24},
+    {"session": "s3", "width": 110, "height": 24},
+    {"session": "s4", "width": 120, "height": 24}
+  ],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "t"},
+    {"kind": "key", "key": "t"},
+    {"kind": "key", "key": "Up"},
+    {"kind": "key", "key": "Up"},
+    {"kind": "key", "key": "D"},
+    {"kind": "rebuild", "wait_clients": 3},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

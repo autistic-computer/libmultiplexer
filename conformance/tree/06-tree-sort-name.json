@@ -1,0 +1,22 @@
+{
+  "chooser": "tree-windows",
+  "flags": ["-O", "name"],
+  "setup": [
+    ["new-session", "-d", "-s", "zeta", "-n", "zwin", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-window", "-t", "zeta", "-n", "awin", "sleep 300"],
+    ["new-session", "-d", "-s", "alpha", "-n", "mwin", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "mid", "-n", "bwin", "-x", "80", "-y", "24", "sleep 300"],
+    ["select-window", "-t", "zeta:0"]
+  ],
+  "attach": "zeta",
+  "target_pane": "zeta:0.0",
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "g"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Enter"}
+  ]
+}

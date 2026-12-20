@@ -1,0 +1,8 @@
+size: 50 12
+engine-only: true
+set-option -g status 2
+set-option -g status-format[0] "ROW0"
+set-option -g status-format[1] "OLD_ROW1"
+set-option -g message-style fg=black,bg=yellow
+display-message -d 0 "MSG_ON_0"
+set-option -g status-format[1] "NEW_ROW1"

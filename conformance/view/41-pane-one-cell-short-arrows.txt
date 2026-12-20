@@ -1,0 +1,8 @@
+size: 3 3
+set-option status off
+set-window-option pane-border-indicators arrows
+split-window -h
+split-window -v
+select-pane -t 0
+split-window -v
+select-pane -t 0

@@ -1,0 +1,15 @@
+new-session -d -s z0 -n w0 cat -
+new-window -d -t $0:1 -n w1 cat -
+new-session -d -s a1 -n w2 cat -
+display-message -p -t '' '#{session_id}|#{window_index}|#{pane_id}'
+caller-env: TMUX_PANE=%1
+display-message -p -t '' '#{session_id}|#{window_index}|#{pane_id}'
+new-window -d -n nw -P -F '#{session_id}|#{window_index}|#{pane_id}' cat -
+caller-env: TMUX_PANE=%9
+display-message -p '#{session_id}|#{window_index}|#{pane_id}'
+caller-env:
+select-window -t z0:1
+caller-env: TMUX_PANE=%0
+display-message -p '#{session_id}|#{window_index}|#{pane_id}'
+link-window -d -s z0:0 -t a1:5
+display-message -p '#{session_id}|#{window_index}|#{pane_id}'

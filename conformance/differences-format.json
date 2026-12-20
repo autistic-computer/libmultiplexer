@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "format.reentrant-loop-static-array",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "sleep 300"],
+        ["new-window", "-d", "-t", "$0:1", "-n", "w1", "sleep 300"],
+        ["display-message", "-p", "-t", "$0", "#{W:#I(#{Wr:#I}) }"]
+      ],
+      "tmux": "0(10) 0(10) ",
+      "library": "0(10) 1(10) ",
+      "why": "Each nested loop keeps its own iteration state instead of overwriting a shared static sort array."
+    },
+    {
+      "id": "format.strip-drops-hashes-and-trailing",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "-n", "w0", "sleep 300"],
+        ["set-option", "-s", "@ts", "1704110400"],
+        ["set-option", "-s", "@df", "%Y##,%m#"],
+        ["list-panes", "-t", "$0:0", "-F", "#{t/f/#{@df}/:@ts}"]
+      ],
+      "tmux": "2024,01",
+      "library": "2024,01#",
+      "why": "A terminal hash in a custom time pattern has no following escape byte, so it is kept instead of matching a C string terminator."
+    }
+  ]
+}

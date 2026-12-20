@@ -1,0 +1,14 @@
+{
+  "chooser": "tree-sessions",
+  "flags": ["-NN"],
+  "width": 80,
+  "height": 2,
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "2", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "w1", "-x", "80", "-y", "2", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

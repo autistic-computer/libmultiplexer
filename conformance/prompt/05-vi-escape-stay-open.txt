@@ -1,0 +1,5 @@
+kind prompt
+mode vi
+type command
+initial keep
+keys Escape Escape Escape a ! Enter

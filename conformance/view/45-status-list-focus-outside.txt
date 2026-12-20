@@ -1,0 +1,5 @@
+size: 24 6
+set-option status 3
+set-option status-format[0] '#[align=left]L #[list=on align=left]#[list=left-marker]<#[list=right-marker]>#[list=on]0:aaaa 1:bbbb 2:cccc 3:dddd 4:eeee #[list=focus,fg=red]5:ffff#[default,list=on] 6:gggg#[nolist]#[align=right] R'
+set-option status-format[1] '#[align=left]LEFT123456#[list=on align=left]#[list=left-marker]<<<#[list=right-marker]>>>#[list=on]0123#[list=focus,fg=yellow]F#[default,list=on]56789abcde#[nolist]#[align=right]RIGHT12345'
+set-option status-format[2] '#[align=left]VERY-LONG-LEFT-PREFIX#[list=on align=left]#[list=left-marker]<#[list=right-marker]>#[list=on]0:aa #[list=focus,fg=cyan]1:bb#[default,list=on] 2:cc#[nolist]#[align=right]RIGHT'

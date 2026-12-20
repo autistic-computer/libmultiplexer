@@ -1,0 +1,22 @@
+{
+  "chooser": "tree-sessions",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "w1", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "gamma", "-n", "w2", "-x", "80", "-y", "24", "sleep 300"]
+  ],
+  "check_option": "@results",
+  "actions": [
+    {"kind": "key", "key": "t"},
+    {"kind": "key", "key": "j"},
+    {"kind": "key", "key": "t"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": ":"},
+    {"kind": "prompt", "text": "set-option -ga @results '%%|'"},
+    {"kind": "key", "key": "T"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "C-t"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

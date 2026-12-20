@@ -1,0 +1,8 @@
+size: 60 16
+engine-only: true
+set-window-option menu-style fg=white,bg=blue
+set-window-option menu-selected-style fg=black,bg=yellow
+set-window-option menu-border-style fg=cyan,bg=blue
+set-window-option menu-border-lines rounded
+bind-key -n F1 display-menu -T " Actions " -x C -y C "First" f "display-message 1" "" "" "" "-Disabled" d "" "Second" s "display-message 2"
+key: F1

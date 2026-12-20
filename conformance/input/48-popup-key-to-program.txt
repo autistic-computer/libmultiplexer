@@ -1,0 +1,16 @@
+size: 80 24
+engine-only: true
+check-popup: true
+bind-cmd: -T root F1 display-popup -E -w 30 -h 8 POPUP_READER
+bind: -n a root-a
+key: F1
+wait: 300
+key: a
+key: B
+key: Escape
+wait: 600
+key: C-c
+wait: 100
+cmd: display-popup -C
+wait: 100
+key: a

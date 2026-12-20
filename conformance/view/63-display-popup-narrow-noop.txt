@@ -1,0 +1,4 @@
+size: 60 16
+engine-only: true
+bind-key -n F1 display-popup -w 1 -h 10 "sleep 60"
+key: F1

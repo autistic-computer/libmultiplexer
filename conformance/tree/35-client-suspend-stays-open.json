@@ -1,0 +1,19 @@
+{
+  "chooser": "client",
+  "engine_only": true,
+  "flags": ["-O", "size", "-F", "#{client_width}x#{client_height}:#{session_name}"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "bwin", "-x", "100", "-y", "30", "sleep 300"]
+  ],
+  "extra_clients": [
+    {"session": "beta", "width": 100, "height": 30}
+  ],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "z"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "z"}
+  ]
+}

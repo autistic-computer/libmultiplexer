@@ -1,0 +1,16 @@
+new-session -d -s fm -n alpha -x 80 -y 24 cat -
+new-window -d -t fm:1 -n beta cat -
+display-message -p -t fm:0.0 '#{history_collected}'
+display-message -p -t fm:0.0 '#{C:}|#{C:*}|#{C:zzz}|#{C/r:^$}|#{C/r:abc}|#{C/ri:ABC}|#{C/i:*}'
+display-message -p -t fm:0.0 '#{W:#{window_name}=#{C:zzz} }'
+new-window -d -P -F '#{window_name}:#{history_collected}:#{C:zzz}' -t fm:2 -n gamma cat -
+split-window -d -P -F '#{pane_index}:#{C:*}:#{history_collected}' -t fm:0.0 cat -
+break-pane -d -P -F '#{window_index}:#{C:zzz}' -s fm:0.1 -t fm:3
+find-window -C -t fm:0.0 'zzz'
+display-message -p -t fm:0.0 '#{pane_in_mode}:#{pane_mode}'
+copy-mode -q -t fm:0.0
+find-window -t fm:0.0 'beta'
+display-message -p -t fm:0.0 '#{pane_in_mode}:#{pane_mode}'
+copy-mode -q -t fm:0.0
+set-option -g -F @job_val '#(echo hi)'
+show-options -gv @job_val

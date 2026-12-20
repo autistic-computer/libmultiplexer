@@ -1,0 +1,9 @@
+size: 80 24
+engine-only: true
+check-geom: true
+setup: set-option -g mouse on
+setup: new-pane -O -C -X 20 -Y 5 -x 20 -y 6
+bind: -T root MouseDown1Pane leaked
+mouse: down 1 2 2
+mouse: up 1 2 2
+cmd: set-option -gFa @hits "panes|#{window_panes},"

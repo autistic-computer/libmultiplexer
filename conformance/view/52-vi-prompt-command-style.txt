@@ -1,0 +1,8 @@
+size: 50 12
+engine-only: true
+set-option -g status-keys vi
+set-option -g message-style fg=black,bg=yellow,fill=yellow
+set-option -g message-command-style fg=white,bg=blue,fill=blue
+bind-key -n F1 command-prompt -I "abc" -p "vi" "display-message '%%'"
+key: F1
+key: Escape

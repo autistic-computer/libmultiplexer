@@ -1,0 +1,6 @@
+size: 80 18
+set-window-option window-size manual
+resize-window -x 160 -y 16
+set-window-option pane-border-status top
+set-window-option pane-border-format "LEFT________________________________________________________________________MIDDLE______________________________________________________________________RIGHT"
+respawn-pane -k "printf '\\033[1;121H'; sleep 300"

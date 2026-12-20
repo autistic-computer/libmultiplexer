@@ -1,0 +1,10 @@
+size: 80 24
+setup: set-option -g initial-repeat-time 1000
+setup: set-option -g repeat-time 300
+bind: -r -T prefix Left rep_left
+key: C-b
+key: Left
+wait: 600
+key: Left
+wait: 600
+key: Left

@@ -1,0 +1,3 @@
+kind confirm
+default_yes 1
+keys Enter

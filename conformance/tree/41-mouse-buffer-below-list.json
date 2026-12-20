@@ -1,0 +1,17 @@
+{
+  "chooser": "buffer",
+  "flags": ["-F", "#{buffer_size} bytes: #{buffer_sample}"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "mouse", "on"],
+    ["set-buffer", "-b", "b0", "alpha text"],
+    ["set-buffer", "-b", "b1", "beta text"]
+  ],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "mouse", "action": "down", "button": 1, "x": 10, "y": 18},
+    {"kind": "mouse", "action": "up", "button": 1, "x": 10, "y": 18},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

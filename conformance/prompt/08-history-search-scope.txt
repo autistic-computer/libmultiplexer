@@ -1,0 +1,7 @@
+kind prompt
+mode emacs
+type search
+history command cmd-entry
+history search first-search
+history search second-search
+keys Up Up Down ! Enter

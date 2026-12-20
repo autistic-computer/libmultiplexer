@@ -1,0 +1,21 @@
+{
+  "chooser": "tree-windows",
+  "flags": ["-r"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["new-window", "-t", "alpha", "-n", "w1", "sleep 300"],
+    ["new-session", "-d", "-s", "beta", "-n", "b0", "-x", "80", "-y", "24", "sleep 300"],
+    ["select-window", "-t", "alpha:0"]
+  ],
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "r"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "r"},
+    {"kind": "key", "key": "g"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Enter"}
+  ]
+}

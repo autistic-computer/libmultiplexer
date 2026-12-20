@@ -1,0 +1,6 @@
+kind prompt
+mode emacs
+type command
+flags numeric
+initial 5
+keys 7 KP3 x

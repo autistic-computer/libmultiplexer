@@ -1,0 +1,5 @@
+kind prompt
+mode emacs
+type command
+flags single
+keys C-Space

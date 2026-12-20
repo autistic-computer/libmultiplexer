@@ -1,0 +1,12 @@
+size: 80 24
+engine-only: true
+client: B readonly
+bind-cmd: -T root F1 display-menu -T "M" "Run" r "set-option -gFa @hits menu-run,"
+bind: -n a root-a
+key: A F1
+wait: 100
+key: B r
+wait: 100
+key: A r
+wait: 100
+key: A a

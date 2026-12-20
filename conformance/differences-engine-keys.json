@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "keys.list-notes-missing-table-exit",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "sleep", "300"],
+        ["unbind-key", "-aT", "prefix"],
+        ["list-keys", "-N"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "list-keys -N without -T skips a missing prefix or root table and lists what exists instead of dereferencing null and ending the server"
+    },
+    {
+      "id": "keys.ctrl-nul-strchr",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["send-keys", "-t", "s0", "C-[NUL]"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "C-[NUL] fails Ctrl key encoding instead of matching the C string terminator in standard_map[0] and emitting 0x00, so send-keys falls back to literal bytes 432d5b4e554c5d instead of 00"
+    },
+    {
+      "id": "keys.meta-ctrl-reject-partial",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["send-keys", "-t", "s0", "M-C-#"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "M-C-# validates the Ctrl base key before emitting ESC, so send-keys falls back to literal bytes 4d2d432d23 without writing a stray 0x1b byte"
+    },
+    {
+      "id": "limit.keys.pane-write-bytes",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["send-keys", "-t", "s0", "-N", "1048577", "-l", "a"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "pane write too large (max 1048576 bytes)"
+      },
+      "why": "Library caps the bytes written by one send-keys command at 1 MiB (1,048,576 bytes); tmux loops up to UINT_MAX times in cmd-send-keys.c with no write byte cap"
+    },
+    {
+      "id": "limit.keys.dispatch-count",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "cat", "-"],
+        ["send-keys", "-t", "s0", "-K", "-N", "65537", "-l", "a"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many keys dispatched in one command (max 65536)"
+      },
+      "why": "Library caps keys dispatched through key tables in one send-keys command at the 65,536 queue depth limit; tmux loops up to UINT_MAX times in cmd-send-keys.c with no dispatch count cap"
+    },
+    {
+      "id": "options.user1000-truncated",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "demo", "User1000", "list-sessions"],
+        ["list-keys", "-T", "demo", "-F", "#{key_string}", "User1000"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "User100\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": ["User1000"]
+      },
+      "why": "list-keys prints User1000 in full instead of truncating it to User100 in key-string.c's 8-byte buffer"
+    },
+    {
+      "id": "keys.codepoint-width-key-code",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "review", "\u00e9", "display-message", "-p", "hit"],
+        ["set-option", "-s", "codepoint-widths[0]", "U+00E9=2"],
+        ["list-keys", "-T", "review", "\u00e9"],
+        ["unbind-key", "-T", "review", "\u00e9"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "unknown key: \u00e9\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": ["bind-key  -T review \u00e9 display-message -p hit"]
+      },
+      "why": "tmux embeds the current display width inside UTF-8 key codes (utf8.c:430,485,558-565; key-string.c:302-312), so changing codepoint-widths makes list-keys answer 'unknown key' (cmd-list-keys.c:182-189,226-230) and unbind-key miss the existing binding (cmd-unbind-key.c:82,102); the library keeps key identity independent of codepoint-widths so list-keys and unbind-key still find the binding"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "chooser": "buffer",
+  "flags": ["-F", "#{buffer_size} bytes: #{buffer_sample}"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-buffer", "-b", "zeta", "short"],
+    ["set-buffer", "-b", "alpha", "a much longer paste buffer sample"],
+    ["set-buffer", "-b", "mid", "medium text"],
+    ["set-buffer", "-b", "beta", "tiny"]
+  ],
+  "template": "set-option -ga @results '%%|'",
+  "check_option": "@results",
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "O"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "O"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "r"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "t"},
+    {"kind": "key", "key": "t"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "P"}
+  ]
+}

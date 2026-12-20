@@ -1,0 +1,19 @@
+{
+  "chooser": "buffer",
+  "flags": ["-F", "#{buffer_name}: #{buffer_sample}"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "status-interval", "0"],
+    ["set-option", "-s", "editor", "sh -c 'sleep 30' --"],
+    ["set-buffer", "-b", "b0", "hello"]
+  ],
+  "actions": [
+    {"kind": "open_editor", "key": "e"},
+    {"kind": "command", "argv": ["resize-pane", "-t", "%1", "-x", "10", "-y", "3"]},
+    {"kind": "command", "argv": ["move-pane", "-t", "%1", "-P", "top-right"]},
+    {"kind": "snapshot"},
+    {"kind": "command", "argv": ["kill-pane", "-t", "%1"]},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

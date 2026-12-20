@@ -1,0 +1,20 @@
+[package]
+name = "multiplexer-driver-env"
+description = "Conformance driver for tmuxspec's environment store harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "env-driver"
+path = "src/main.rs"
+
+[dependencies]
+multiplexer-lang = { path = "../../crates/multiplexer-lang" }
+multiplexer-state = { path = "../../crates/multiplexer-state" }
+
+[lints]
+workspace = true

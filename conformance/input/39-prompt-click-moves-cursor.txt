@@ -1,0 +1,9 @@
+size: 80 24
+engine-only: true
+setup: set-option -g mouse on
+bind-cmd: -T root F1 command-prompt -I "abcd" -p "p" "set-option -gFa @hits 'prompt|%%,'"
+key: F1
+mouse: down 1 4 23
+mouse: up 1 4 23
+key: X
+key: Enter

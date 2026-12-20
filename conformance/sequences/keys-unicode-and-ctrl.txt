@@ -1,0 +1,19 @@
+new-session -d -s ks -n main -x 80 -y 24 cat -
+bind-key -T root 0x7f display-message -p del
+bind-key -T root 0x80 display-message -p high
+bind-key -T root é set-option -g @khit acute
+bind-key -T root 🚀 set-option -g @krocket yes
+list-keys -T root 0x7f
+list-keys -T root 0x80
+list-keys -T root é
+list-keys -T root 🚀
+send-keys -K -t ks:0.0 é
+show-options -gv @khit
+send-keys -K -t ks:0.0 🚀
+show-options -gv @krocket
+set-option -g prefix é
+show-options -gv prefix
+set-option -g prefix 0x80
+show-options -gv prefix
+set-option -g prefix C-b
+show-options -gv prefix

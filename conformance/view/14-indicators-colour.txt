@@ -1,0 +1,4 @@
+size: 40 12
+set-window-option pane-border-indicators colour
+split-window -h
+select-pane -t 1

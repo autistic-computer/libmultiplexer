@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "limit.engine.job-output",
+      "decision": "fix",
+      "commands": [
+        ["run-shell", "seq 1 5000"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "<5000 lines>\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "<last 4096 lines within 1048576 bytes>"
+        ]
+      },
+      "why": "Library caps buffered output lines kept from a single run-shell job at JOB_OUTPUT_LINES_MAX (4,096 lines) and JOB_OUTPUT_BYTES_MAX (1,048,576 bytes), dropping oldest lines from the front and counting dropped lines and bytes; tmux buffers unbounded output in bufferevent in cmd-run-shell.c (cmd_run_shell_callback)"
+    },
+    {
+      "id": "limit.engine.format-job-output",
+      "decision": "fix",
+      "commands": [
+        ["display-message", "-p", "#(cat big)"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "<unbounded line>\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "format job output too large (max 65536 bytes)"
+      },
+      "why": "Library caps each format job output chunk at FORMAT_JOB_OUTPUT_BYTES_MAX (65,536 bytes), each unfinished line buffer at FORMAT_JOB_LINE_BYTES_MAX (65,536 bytes), and total stored format job bytes at FORMAT_JOBS_TOTAL_BYTES_MAX (4,194,304 bytes), returning an error reply; tmux reads unbounded lines in format.c:328-390"
+    }
+  ]
+}

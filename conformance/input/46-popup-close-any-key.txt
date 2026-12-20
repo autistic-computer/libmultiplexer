@@ -1,0 +1,9 @@
+size: 80 24
+engine-only: true
+bind-cmd: -T root F1 display-popup -k -w 30 -h 8 true
+bind: -n z root-z
+key: F1
+wait: 200
+key: z
+wait: 50
+key: z

@@ -1,0 +1,10 @@
+size: 30 10
+set-option status off
+set-window-option window-size manual
+resize-window -x 29 -y 9
+set-window-option pane-border-status top
+set-window-option pane-border-format 'P#{pane_index}'
+split-window -v
+select-pane -t 0
+expect-owner: 0 29 0
+expect-owner: 9 29 1

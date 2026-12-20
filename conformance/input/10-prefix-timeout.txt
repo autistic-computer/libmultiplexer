@@ -1,0 +1,10 @@
+size: 80 24
+setup: set-option -s prefix-timeout 400
+bind: -T prefix k prefix_k
+bind: -T root k root_k
+key: C-b
+wait: 100
+key: k
+key: C-b
+wait: 800
+key: k

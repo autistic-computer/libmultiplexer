@@ -1,0 +1,9 @@
+size 80 24
+split-window -h -t %0
+split-window -v -t %1
+resize-pane -Z -t %0
+rotate-window -U
+resize-pane -Z -t %0
+rotate-window -Z -U
+rotate-window -Z -D
+rotate-window -D

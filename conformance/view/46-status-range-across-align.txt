@@ -1,0 +1,3 @@
+size: 40 6
+set-option status-format[0] '#[align=left]XX#[range=user|cross]ABC#[align=right]DEFGH#[norange]'
+expect-range: 0 2 5 user|cross

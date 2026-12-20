@@ -1,0 +1,23 @@
+{
+  "chooser": "customize",
+  "engine_only": true,
+  "flags": [
+    "-f",
+    "#{||:#{==:#{option_name},status},#{==:#{option_name},escape-time}}",
+    "-F",
+    "#{option_name}=#{option_value} (#{option_scope},g=#{option_is_global},o=#{is_option},u=#{option_unit})"
+  ],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"]
+  ],
+  "actions": [
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

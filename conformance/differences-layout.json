@@ -1,0 +1,196 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "layout.full-split-zero-rows",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-d", "-v", "-f", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-h", "-t", "%0"],
+        ["split-window", "-d", "-v", "-t", "%0"],
+        ["split-window", "-d", "-h", "-f", "-t", "%0"]
+      ],
+      "tmux": "%0 0,0 5x1; %3 0,2 5x0; %2 6,0 4x2; %1 0,3 10x2; %4 11,0 9x5",
+      "library": "error \"no space for a new pane\"; layout unchanged (%0 0,0 10x1; %3 0,2 10x1; %2 11,0 9x3; %1 0,4 20x1)",
+      "why": "A full-width split whose result would leave a zero-height pane fails and keeps the layout unchanged."
+    },
+    {
+      "id": "layout.zoomed-full-split-zero-rows",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-dfv", "-l", "1", "-t", "%0"],
+        ["split-window", "-dh", "-t", "%0"],
+        ["split-window", "-dv", "-t", "%0"],
+        ["split-window", "-dfhZ", "-t", "%0"]
+      ],
+      "tmux": "zoomed: %0 0,0 20x5; %3 0,2 5x0; %2 6,0 4x2; %1 0,3 10x2; %4 0,0 20x5",
+      "library": "error \"no space for a new pane\"; layout unchanged and not zoomed (%0 0,0 10x1; %3 0,2 10x1; %2 11,0 9x3; %1 0,4 20x1)",
+      "why": "A full-width split that keeps the zoom fails the same way when the layout saved for the zoom would hold a zero-height pane."
+    },
+    {
+      "id": "layout.full-split-server-exit",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-d", "-v", "-f", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-h", "-t", "%0"],
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-v", "-t", "%0"],
+        ["split-window", "-d", "-h", "-f", "-t", "%0"]
+      ],
+      "tmux": "server exits",
+      "library": "error \"no space for a new pane\"; layout unchanged (%0 0,0 10x1; %4 0,2 10x1; %3 0,4 10x1; %2 11,0 9x5; %1 0,6 20x1)",
+      "why": "A full-width split whose child refit would underflow fails cleanly instead of wrapping an unsigned size."
+    },
+    {
+      "id": "layout.tiled-narrow-rows",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["select-layout", "tiled"]
+      ],
+      "tmux": "3x5 %0 0,0 1x2; 3x5 %2 2,0 1x2; 3x5 %1 0,3 1x2",
+      "library": "error \"not enough space for layout\"; layout unchanged (1x5 %0 0,0 1x1; %2 0,2 1x1; %1 0,4 1x1)",
+      "why": "Applying the tiled preset in a window narrower than the columns and their borders would fail to tile and is rejected."
+    },
+    {
+      "id": "layout.tiled-narrow-server-exit",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["split-window", "-d", "-v", "-l", "1", "-t", "%0"],
+        ["select-layout", "tiled"]
+      ],
+      "tmux": "server exits",
+      "library": "error \"not enough space for layout\"; layout unchanged (1x13 with seven 1x1 panes)",
+      "why": "Applying the tiled preset when subtracting borders would underflow fails cleanly and preserves the layout."
+    },
+    {
+      "id": "layout.json-trim-exceeds-maximum",
+      "decision": "fix",
+      "commands": [
+        [
+          "select-layout",
+          "{\"V\":2,\"L\":{\"t\":\"h\",\"w\":10000,\"h\":10,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":10000,\"h\":10,\"x\":0,\"y\":0,\"i\":0},{\"t\":\"p\",\"w\":10000,\"h\":10,\"x\":0,\"y\":0,\"i\":1}]}}"
+        ],
+        [
+          "select-layout",
+          "{\"V\":2,\"L\":{\"t\":\"p\",\"w\":20001,\"h\":10,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"}}"
+        ]
+      ],
+      "tmux": "20001x10 {\"V\":2,\"L\":{\"t\":\"p\",\"w\":20001,\"h\":10,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"}}",
+      "library": "error \"invalid width 20001\"; layout unchanged (80x24 %0 0,0 80x24)",
+      "why": "Trimming excess cells from a JSON layout must reject any resulting window dimension above 10000."
+    },
+    {
+      "id": "limit.layout.root-exceeds-maximum",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-h", "-d"],
+        [
+          "select-layout",
+          "{\"V\":2,\"L\":{\"t\":\"h\",\"w\":10000,\"h\":10,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":5000,\"h\":10,\"x\":0,\"y\":0,\"i\":0},{\"t\":\"p\",\"w\":5000,\"h\":10,\"x\":5001,\"y\":0,\"i\":1}]}}"
+        ]
+      ],
+      "tmux": "10001x10 {\"V\":2,\"L\":{\"t\":\"h\",\"w\":10001,\"h\":10,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":5000,\"h\":10,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":5000,\"h\":10,\"x\":5001,\"y\":0,\"i\":1,\"I\":\"%1\"}]}}",
+      "library": "error \"invalid width 10001\" (or \"invalid layout\" for classic strings); layout unchanged (80x24 %0 0,0 40x24; %1 41,0 39x24)",
+      "why": "Repairing an under-reported root in a selected layout or trimming a classic string must reject any resulting window dimension above 10000."
+    },
+    {
+      "id": "layout.retile-narrow-neighbour",
+      "decision": "fix",
+      "commands": [
+        ["new-pane", "-E", "-t", "%0"],
+        ["split-window", "-h", "-t", "%0"],
+        ["split-window", "-v", "-t", "%0"],
+        ["join-pane", "-s", "%1", "-t", "%1"]
+      ],
+      "tmux": "{\"V\":2,\"L\":{\"t\":\"v\",\"w\":3,\"h\":5,\"x\":0,\"y\":0,\"c\":[{\"t\":\"h\",\"w\":3,\"h\":2,\"x\":0,\"y\":0,\"c\":[{\"t\":\"v\",\"w\":1,\"h\":2,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":1,\"h\":1,\"x\":0,\"y\":0,\"l\":2,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":1,\"h\":1,\"x\":0,\"y\":2,\"l\":0,\"i\":1,\"I\":\"%3\"}]},{\"t\":\"p\",\"w\":1,\"h\":2,\"x\":2,\"y\":0,\"l\":1,\"i\":2,\"I\":\"%2\"}]},{\"t\":\"p\",\"w\":3,\"h\":2,\"x\":0,\"y\":3,\"a\":true,\"i\":3,\"I\":\"%1\"}]}}",
+      "library": "error \"no space for a new pane\"; layout unchanged (%0 0,0 1x2; %3 0,3 1x2; %2 2,0 1x5; %1 floating 4,2 1x1)",
+      "why": "Retiling a floating pane into a neighbouring subtree whose minimum span exceeds the split target fails and leaves the pane floating."
+    },
+    {
+      "id": "layout.string-empty-branch-server-exit",
+      "decision": "fix",
+      "commands": [
+        [
+          "select-layout",
+          "7cb2,11x4,0,0{3x4,0,0,0,3x4,4,0,1,3x4,8,0[3x4,8,0,2]}"
+        ]
+      ],
+      "tmux": "server exits",
+      "library": "error \"invalid layout\"; layout unchanged (80x24 %0 0,0 80x24)",
+      "why": "A classic layout string whose bottom-right trimming reaches an empty branch is rejected instead of crashing."
+    },
+    {
+      "id": "layout.spread-squeezes-nested-split",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-d", "-h", "-l", "7", "-t", "%0"],
+        ["split-window", "-d", "-v", "-t", "%1"],
+        ["split-window", "-d", "-h", "-l", "1", "-t", "%1"],
+        ["split-window", "-d", "-h", "-l", "1", "-t", "%1"],
+        ["split-window", "-d", "-h", "-l", "1", "-t", "%1"],
+        ["select-layout", "-E", "-t", "%0"]
+      ],
+      "tmux": "12x5 %0 0,0 6x5; 12x5 %1 7,0 1x2; 12x5 %5 9,0 1x2; 12x5 %4 11,0 1x2; 12x5 %3 13,0 1x2; 12x5 %2 7,3 5x2",
+      "library": "12x5 %0 0,0 4x5; 12x5 %1 5,0 1x2; 12x5 %5 7,0 1x2; 12x5 %4 9,0 1x2; 12x5 %3 11,0 1x2; 12x5 %2 5,3 7x2",
+      "why": "A nested split that cannot shrink to its even share keeps the smallest size its panes allow and the other children share the rest, so no pane ends outside the window. Here the split is already at that size and the panes stay where they are."
+    },
+    {
+      "id": "layout.border-status-minimum-even-vertical",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-dh", "-t", "%0"],
+        ["set-window-option", "pane-border-status", "top"],
+        ["select-layout", "even-vertical"]
+      ],
+      "tmux": "20x3 %0 0,1 20x2; 20x3 %1 0,4 20x3",
+      "library": "20x4 %0 0,1 20x1; 20x4 %1 0,3 20x1",
+      "why": "The even-vertical preset grows the window by the status row when the panes and the row do not fit, so both panes stay inside it."
+    },
+    {
+      "id": "layout.main-pane-height-zero",
+      "decision": "fix",
+      "commands": [
+        ["set-window-option", "main-pane-height", "0"],
+        ["split-window", "-d", "-v", "-t", "%0"],
+        ["select-layout", "main-horizontal"]
+      ],
+      "tmux": "3x5 %0 0,0 3x0; 3x5 %1 0,1 3x4",
+      "library": "3x5 %0 0,0 3x1; 3x5 %1 0,2 3x3",
+      "why": "A configured main pane size of zero is clamped to one cell so every pane keeps a positive size."
+    },
+    {
+      "id": "layout.json-active-on-last-stack",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-h", "-d"],
+        [
+          "select-layout",
+          "{\"V\":2,\"L\":{\"t\":\"h\",\"w\":81,\"h\":25,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":25,\"x\":0,\"y\":0,\"l\":0,\"i\":0},{\"t\":\"p\",\"w\":40,\"h\":25,\"x\":41,\"y\":0,\"l\":2,\"i\":1}]}}"
+        ],
+        ["last-pane"]
+      ],
+      "tmux": "%0 {\"V\":2,\"L\":{\"t\":\"h\",\"w\":81,\"h\":25,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":25,\"x\":0,\"y\":0,\"a\":true,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":40,\"h\":25,\"x\":41,\"y\":0,\"l\":1,\"i\":1,\"I\":\"%1\"}]}}",
+      "library": "%1 {\"V\":2,\"L\":{\"t\":\"h\",\"w\":81,\"h\":25,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":25,\"x\":0,\"y\":0,\"l\":0,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":40,\"h\":25,\"x\":41,\"y\":0,\"a\":true,\"i\":1,\"I\":\"%1\"}]}}",
+      "why": "The active pane is never placed on its own last-pane stack when rebuilding focus from a JSON layout."
+    },
+    {
+      "id": "layout.json-unzooms-on-error",
+      "decision": "fix",
+      "commands": [
+        ["split-window", "-h"],
+        ["resize-pane", "-Z"],
+        ["select-layout", "{bad}"]
+      ],
+      "tmux": "0 {\"V\":2,\"L\":{\"t\":\"h\",\"w\":80,\"h\":24,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":24,\"x\":0,\"y\":0,\"l\":0,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":39,\"h\":24,\"x\":41,\"y\":0,\"a\":true,\"i\":1,\"I\":\"%1\"}]}}",
+      "library": "error \"tokenization error: bad}\"; window stays zoomed (1 {\"V\":2,\"L\":{\"t\":\"h\",\"w\":80,\"h\":24,\"x\":0,\"y\":0,\"c\":[{\"t\":\"p\",\"w\":40,\"h\":24,\"x\":0,\"y\":0,\"l\":0,\"i\":0,\"I\":\"%0\"},{\"t\":\"p\",\"w\":39,\"h\":24,\"x\":41,\"y\":0,\"a\":true,\"i\":1,\"I\":\"%1\"}]}})",
+      "why": "A rejected JSON select-layout leaves the window zoomed and its layout unchanged."
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+new-session -d -s blk -n main -x 80 -y 24 cat -
+set-buffer -b f1 "display-message -p { display-message -p inner }"
+save-buffer -b f1 bad-display.conf
+source-file bad-display.conf
+set-buffer -b f2 "rename-window { foo bar }"
+save-buffer -b f2 bad-rename.conf
+source-file bad-rename.conf
+set-buffer -b f3 "set-buffer -b b0 { display-message hi }"
+save-buffer -b f3 bad-setbuf.conf
+source-file bad-setbuf.conf
+set-buffer -b f4 "set-option -g @blk { rename-window foo ; select-pane -t 0 }"
+save-buffer -b f4 ok-opt.conf
+source-file ok-opt.conf
+show-options -gv @blk
+set-buffer -b f5 "bind-key -T root M-z { display-message -p ok }"
+save-buffer -b f5 ok-bind.conf
+source-file ok-bind.conf
+list-keys -T root M-z
+set-buffer -b f6 "if-shell -F 1 { display-message -p from-if }"
+save-buffer -b f6 ok-if.conf
+source-file ok-if.conf
+set-buffer -b f7 "run-shell -C { display-message -p from-run }"
+save-buffer -b f7 ok-run.conf
+source-file ok-run.conf

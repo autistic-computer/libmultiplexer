@@ -1,0 +1,6 @@
+size: 60 20
+engine-only: true
+split-window -h -l 20
+split-window -v -l 4 -t 1
+select-pane -t 1
+display-panes -d 0

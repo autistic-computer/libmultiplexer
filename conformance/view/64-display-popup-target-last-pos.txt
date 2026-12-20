@@ -1,0 +1,10 @@
+size: 60 16
+engine-only: true
+new-window -n other
+bind-key -n F1 display-menu -x 12 -y 10 "Item" i "list-sessions"
+bind-key -n F2 select-window -t :0
+bind-key -n F3 display-popup -t :1 -x L -y L -w 20 -h 6 -T " Last " "sleep 60"
+key: F1
+key: q
+key: F2
+key: F3

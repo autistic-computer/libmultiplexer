@@ -1,0 +1,5 @@
+kind prompt
+mode vi
+type command
+initial abcdefgh
+keys Escape h h h X s Z Escape h D C Y Escape I + Escape A - Enter

@@ -1,0 +1,16 @@
+size 80 24
+split-window -h -t %0
+split-window -v -t %1
+new-pane -Ad -t %0 -x 24 -y 8 -X 10 -Y 4
+resize-pane -Z -t %0
+select-pane -t %0
+select-pane -t %3
+select-pane -t %0
+select-pane -Z -t %1
+select-pane -Z -l
+last-pane -Z
+select-pane -t %2
+resize-pane -Z -t %2
+last-pane
+resize-pane -Z -t %0
+select-pane -l

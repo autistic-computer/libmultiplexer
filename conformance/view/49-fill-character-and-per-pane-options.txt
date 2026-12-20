@@ -1,0 +1,11 @@
+size: 60 18
+set-window-option window-size manual
+resize-window -x 36 -y 10
+set-window-option fill-character "#[fg=yellow]#"
+set-window-option pane-border-lines single
+set-window-option pane-border-status off
+split-window -h
+set-option -p -t %0 pane-border-lines double
+new-pane -X 6 -Y 2 -x 18 -y 6
+set-option -p -t %2 pane-border-status top
+set-option -p -t %2 pane-border-lines double

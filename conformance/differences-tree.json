@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "modes.tree-customize-short-screen-blank",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "13", "sleep 300"],
+        ["customize-mode", "-t", "alpha:0.0"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "\n\n\n\n\n\n\n\n\n\n\n\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "(0)   + Server Options",
+          "(1)   + Session Options",
+          "(2)   + Window & Pane Options",
+          "(3)   + Session Hooks",
+          "(4)   + Window & Pane Hooks",
+          "(5)   + Global Environment",
+          "(6)   + Session Environment",
+          "(7)   + Key Table - copy-mode",
+          "(8)   + Key Table - copy-mode-vi",
+          "(9)   + Key Table - move",
+          "(M-a) + Key Table - prefix",
+          "(M-b) + Key Table - root"
+        ]
+      },
+      "why": "mode_tree_set_height only sets mtd->height when the fixed 12-row customize preview height is strictly less than screen_size_y (mode-tree.c:637-641), leaving mtd->height at 0 on a 2 to 12 row pane so mode_tree_draw returns early and leaves the pane blank; the library clamps the list height to the pane height and draws the list"
+    },
+    {
+      "id": "modes.tree-big-preview-one-row-wraps",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "2", "sleep 300"],
+        ["new-session", "-d", "-s", "beta", "-n", "w1", "-x", "80", "-y", "2", "sleep 300"],
+        ["choose-tree", "-t", "alpha:0.0", "-s", "-NN"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "(1) + beta: 1 windows\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "(0) + alpha: 1 windows (attached)"
+        ]
+      },
+      "why": "mode_tree_set_height clamps mtd->height up to 2 for big preview (mode-tree.c:652-653) and then checks unsigned screen_size_y(s) - mtd->height < 2 (mode-tree.c:657), which wraps to UINT_MAX on a 1-row pane and keeps mtd->height at 2 so row 1 overwrites row 0; the library clamps the list height to screen_height and draws row 0"
+    },
+    {
+      "id": "modes.tree-customize-format-key-note-leaks",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+        ["bind-key", "-N", "my note", "-T", "root", "F1", "display-message", "one"],
+        ["bind-key", "-T", "root", "F2", "display-message", "two"],
+        ["customize-mode", "-t", "alpha:0.0", "-f", "#{||:#{==:#{key},F1},#{==:#{key},F2}}", "-F", "#{key}|#{key_note}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "(M-b) - Key Table - root\n(M-c) ├─→ + F1|my note\n(M-d) └─→ + F2|my note\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "(M-b) - Key Table - root",
+          "(M-c) ├─→ + F1|my note",
+          "(M-d) └─→ + F2|"
+        ]
+      },
+      "why": "window_customize_build_keys reuses one format_tree across every key in a table and only adds key_note when bd->note is non-NULL (window-customize.c:908-944), so a later binding without a note inherits the previous binding's key_note; the library builds fresh per-item format locals so keyless bindings see an empty key_note"
+    },
+    {
+      "id": "modes.tree-customize-format-option-value-leaks",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+        ["customize-mode", "-t", "alpha:0.0", "-f", "#{||:#{==:#{option_name},clear-on-attach},#{&&:#{==:#{option_name},codepoint-widths},#{==:#{option_value},on}}}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "(0)   - Server Options\n(1)   ├─→ clear-on-attach: on\n(2)   └─→ codepoint-widths\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "(0)   - Server Options",
+          "(1)   └─→ clear-on-attach: on"
+        ]
+      },
+      "why": "window_customize_build reuses one format_tree across options and skips setting option_value when an option is an array (window-customize.c:744-757, 1085-1119), so the previous option's option_value leaks into the array parent's filter; the library evaluates each option with fresh locals and omits option_value on array parents"
+    },
+    {
+      "id": "modes.tree-customize-format-options-leak-to-env",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+        ["set-environment", "-g", "MY_ENV", "val"],
+        ["customize-mode", "-t", "alpha:0.0", "-f", "#{==:#{environment_name},MY_ENV}", "-F", "#{environment_name}|#{option_name}"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "(5)   - Global Environment\n(6)   └─→ MY_ENV: MY_ENV|window-zoomed\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "(5)   - Global Environment",
+          "(6)   └─→ MY_ENV: MY_ENV|"
+        ]
+      },
+      "why": "window_customize_build passes the option format_tree into window_customize_build_environment without clearing option_* variables (window-customize.c:987-1052, 1085-1129), so the last option's variables leak into environment filters and formats; the library builds fresh locals for each environment row without option_*"
+    },
+    {
+      "id": "modes.tree-customize-empty-colour-sample",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+        ["customize-mode", "-t", "alpha:0.0", "-f", "#{==:#{option_name},cursor-colour}"],
+        ["send-keys", "-t", "alpha:0.0", "Down", "Down", "Right", "Down"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "This is a colour option: EXAMPLE\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "This is a colour option: EXAMPLE"
+        ]
+      },
+      "why": "for an empty colour option value or a format that expands to nothing, style_parse_colour sets sy->gc.fg to -1 instead of 8 (style.c:484-487) and style_add copies -1 onto gc->fg (style.c:453-454) so window_customize_draw_preview draws EXAMPLE with fg=-1 (options.c:1165-1175, window-customize.c:1383-1391); the text is the same on both sides and only the foreground of EXAMPLE differs: -1 in tmux, the default foreground in the library"
+    },
+    {
+      "id": "modes.tree-preview-mouse-past-end",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+        ["set-option", "-g", "mouse", "on"],
+        ["new-window", "-d", "-t", "alpha", "-n", "w1", "sleep 300"],
+        ["new-window", "-d", "-t", "alpha", "-n", "w2", "sleep 300"],
+        ["new-window", "-d", "-t", "alpha", "-n", "w3", "sleep 300"],
+        ["new-window", "-d", "-t", "alpha", "-n", "w4", "sleep 300"],
+        ["choose-tree", "-w", "-t", "alpha:0.0", "set-option -g @result '%%'"],
+        ["send-keys", "-t", "alpha:0.0", "Up", ">"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "=alpha:4.\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "=alpha:3."
+        ]
+      },
+      "why": "when a button-1 press in the scrolled preview strip lands in the trailing remainder past data->start + x >= data->end, window_tree_mouse clamps x to data->end - 1 and then indexes data->start + x (window-tree.c:1402-1404, 1413, 1427), which reaches past the drawn slots whenever data->start > 0 (picking a later window or pane, or falling back to Enter on the row itself); the library clamps to the last drawn slot (end - 1)"
+    },
+    {
+      "id": "modes.tree-preview-mouse-stale-slots",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+        ["set-option", "-g", "mouse", "on"],
+        ["new-window", "-d", "-t", "alpha", "-n", "w1", "sleep 300"],
+        ["choose-tree", "-w", "-t", "alpha:0.0", "set-option -g @result '%%'"],
+        ["send-keys", "-t", "alpha:0.0", "Up", "i"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "=alpha:0.\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "window_tree_draw never resets data->left, data->right, data->start, data->end or data->each when showing the info view, when the preview box has no room for slots, or when drawing a pane row (and window_tree_init zero-initializes them via xcalloc so left and right start at 0 rather than -1, window-tree.c:580-581, 677-678, 728-729, 893-914, 1115), and window_tree_mouse tests data->left and data->right before checking the current row's kind (window-tree.c:1389-1392); because the library keeps no record of what a host last drew, it does nothing and reports modes.tree-preview-mouse-stale-slots on every button-1 press below the list in choose-tree with preview enabled where tmux would read those stale fields and the library ignores the press (info view, no room for slots, and a pane row)"
+    },
+    {
+      "id": "modes.tree-preview-mouse-hidden-pane",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+        ["set-option", "-g", "mouse", "on"],
+        ["split-window", "-h", "-t", "alpha:0", "sleep 300"],
+        ["split-window", "-h", "-t", "alpha:0", "sleep 300"],
+        ["select-layout", "-t", "alpha:0", "tiled"],
+        ["select-pane", "-t", "alpha:0.0"],
+        ["choose-tree", "-w", "-h", "-Z", "-t", "alpha:0.0", "set-option -g @result '%%'"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "=alpha:0.%1\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "=alpha:0.%2"
+        ]
+      },
+      "why": "under choose-tree -h, window_tree_draw_window omits the chooser's own pane from the drawn slots (window-tree.c:675-676, 689-690, 744-745) and window_tree_build_window omits it from the tree (window-tree.c:367-368), but window_tree_mouse still iterates every pane of wl->window->panes without skipping data->wp (window-tree.c:1426-1430), so clicks at or after the hidden pane pick the preceding pane or fall back to the window; the library picks the pane drawn in the clicked slot"
+    }
+  ]
+}

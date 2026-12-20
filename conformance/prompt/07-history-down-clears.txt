@@ -1,0 +1,6 @@
+kind prompt
+mode emacs
+type command
+initial draft
+history command only-one
+keys Up Down a b Down c Enter

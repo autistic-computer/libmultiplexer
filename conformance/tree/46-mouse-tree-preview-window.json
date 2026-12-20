@@ -1,0 +1,19 @@
+{
+  "chooser": "tree-windows",
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "mouse", "on"],
+    ["new-window", "-d", "-t", "alpha", "-n", "w1", "sleep 300"],
+    ["split-window", "-h", "-t", "alpha:1", "sleep 300"],
+    ["split-window", "-h", "-t", "alpha:1", "sleep 300"],
+    ["select-pane", "-t", "alpha:1.0"]
+  ],
+  "template": "set-option -g @result '%%'",
+  "check_option": "@result",
+  "actions": [
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "mouse", "action": "down", "button": 1, "x": 35, "y": 16},
+    {"kind": "mouse", "action": "up", "button": 1, "x": 35, "y": 16}
+  ]
+}

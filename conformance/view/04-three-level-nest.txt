@@ -1,0 +1,7 @@
+size: 60 18
+split-window -h
+split-window -v
+split-window -h
+select-pane -t 0
+split-window -v
+select-pane -t 3

@@ -1,0 +1,207 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "server.startup-source-file-depth-kept",
+      "decision": "fix",
+      "commands": [
+        ["source-file", "/tmp/startup-0.conf"],
+        ["...repeat 50 sequential startup source-file calls before cfg_finished..."],
+        ["source-file", "/tmp/startup-50.conf"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "too many nested files\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": [
+          "50"
+        ]
+      },
+      "why": "cmd_source_file_complete in cmd-source-file.c returns early when !cfg_finished and never queues cmd_source_file_complete_cb, leaking cmd_source_file_depth across independent startup files; the library always decrements depth on completion and rejects only true nesting beyond 50 active levels"
+    },
+    {
+      "id": "limit.engine.background-jobs",
+      "decision": "fix",
+      "commands": [
+        ["if-shell", "-b", "job-0", "display-message -p ok"],
+        ["...repeat 1024 active background jobs..."],
+        ["if-shell", "-b", "job-1024", "display-message -p ok"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many background jobs (max 1024)"
+      },
+      "why": "Library caps concurrent background jobs at 1,024; tmux appends to an unbounded TAILQ in job.c (job_run), read from source"
+    },
+    {
+      "id": "limit.engine.source-files",
+      "decision": "fix",
+      "commands": [
+        ["source-file", "/tmp/many-*.conf"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many source files (max 4096)"
+      },
+      "why": "Library caps matched files per source-file call at 4,096; tmux grows cdata->files with xreallocarray in cmd-source-file.c (cmd_source_file_add), read from source"
+    },
+    {
+      "id": "limit.engine.cfg-causes",
+      "decision": "fix",
+      "commands": [
+        ["source-file", "/tmp/bad-0.conf", "...", "/tmp/bad-4096.conf"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many config errors (max 4096)"
+      },
+      "why": "Library caps queued config error messages at 4,096; tmux grows cfg_causes with xreallocarray in cfg.c (cfg_add_cause), read from source"
+    },
+    {
+      "id": "limit.engine.hook-queue-full",
+      "decision": "fix",
+      "commands": [
+        ["set-hook", "-g", "after-set-option", "display-message -p h"],
+        ["...fill command queue to queue_depth limit..."]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Library drops hook commands when total queue depth reaches queue_depth, increments Engine::dropped_hooks, and records limit.engine.hook-queue-full; tmux appends to an unbounded TAILQ in cmd-queue.c (cmdq_insert_after), read from source"
+    },
+    {
+      "id": "limit.engine.silence-deadlines",
+      "decision": "fix",
+      "commands": [
+        ["set-option", "-g", "monitor-silence", "1"],
+        ["...arm more than 4096 active deadlines..."]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Library drops silence-alert timer re-arms when active deadlines reach DEADLINES_MAX (4,096), increments Engine::dropped_silence_timers, and records limit.engine.silence-deadlines; tmux arms per-window libevent timers without a fixed cap in alerts.c (alerts_reset_all), read from source"
+    },
+    {
+      "id": "limit.engine.key-step",
+      "decision": "fix",
+      "commands": [
+        ["...key step exceeding KEY_STEP_DIFFERENCES_MAX (64) or KEY_STEP_BATCHES_MAX (1024)..."]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many key step batches (max 1024)"
+      },
+      "why": "Library caps recorded differences (64) and queued command batches (1,024) emitted by a single key step; staged requests follow the output batch cap (65,536 ordinary plus 768 client end, 66,304 total) with drops counted in Output::dropped_requests; tmux has no fixed per-key-step cap in server-client.c (server_client_key_callback), read from source"
+    },
+    {
+      "id": "limit.engine.context-effects",
+      "decision": "fix",
+      "commands": [
+        ["...command exceeding CONTEXT_LINES_MAX (65536), CONTEXT_LINES_BYTES_MAX (16777216), CONTEXT_RAW_BYTES_MAX (16777216), ASYNC_ERRORS_MAX (4096), or CONTEXT_EFFECTS_MAX (4096)..."]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "too many output lines (max 65536)"
+      },
+      "why": "Library caps one command context's lines (65,536), bytes over those lines (16,777,216), raw bytes (16,777,216), async errors (4,096), and staged queue/job effects (4,096) before growth; tmux appends without fixed caps in cmd-queue.c and proc.c, read from source"
+    },
+    {
+      "id": "limit.engine.output",
+      "decision": "fix",
+      "commands": [
+        ["...step output exceeding OUTPUT_REPLIES_MAX (65536), REPLY_LINES_MAX (65536) or REPLY_BYTES_MAX (16777216) in one reply, OUTPUT_REQUESTS_MAX (65536 ordinary; 66560 total with guard end and client end rooms), or OUTPUT_DIFFERENCES_MAX (4096)..."]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "Library caps one step Output's replies (65,536), the lines (65,536) and bytes (16,777,216) of one reply, requests (65,536 ordinary, 256 guard end, and 768 client end, 66,560 total, counted per room), and differences (4,096), counting drops, replacing a reply past its caps with an error reply, and refusing waited requests with an error when the ordinary room is full; tmux writes replies directly to client buffers without a per-step vector limit"
+    },
+    {
+      "id": "limit.engine.lookup",
+      "decision": "fix",
+      "commands": [
+        ["display-message", "-p", "<format exceeding LOOKUP_EXTRA_LOCALS_MAX (256), LOOKUP_EXTRA_FORMATS_MAX (256), or LOOKUP_SCRATCH_BYTES_MAX (1048576)>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "format output too long"
+      },
+      "why": "Library caps format lookup extra locals (256), extra formats (256), and per-value byte scratch (1,048,576) before growth; tmux allocates dynamically in format.c (format_expand_time), read from source"
+    },
+    {
+      "id": "server.run-shell-d-C-no-command",
+      "decision": "fix",
+      "commands": [
+        ["run-shell", "-d", "0", "-C"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly\n"
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "argument out of range"
+      },
+      "why": "cmd_run_shell_exec in cmd-run-shell.c:126-133 skips the empty-argument early return when -d is set, then calls args_make_commands_prepare(self, item, 0, NULL, wait, 1) at cmd-run-shell.c:148 when -C is set; args_make_commands_prepare calls fatalx(\"argument out of range\") at arguments.c:794 and crashes the server; the library returns an error instead of crashing"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+new-session -d -s w -n main -x 80 -y 24 cat -
+new-session -d -s b cat -
+new-window -d -t w:1 cat -
+link-window -d -s w:1 -t b:1
+split-window -d -t w:1
+list-windows -t w -F '#{window_id}'
+list-windows -t b -F '#{window_id}'
+list-panes -t w:1 -F '#{pane_id} #{pane_width}x#{pane_height} #{pane_left},#{pane_top}'

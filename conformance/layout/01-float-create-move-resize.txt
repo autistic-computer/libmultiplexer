@@ -1,0 +1,15 @@
+size 80 24
+new-pane -t %0 -x 30 -y 10 -X 10 -Y 5
+move-pane -t %1 -X 20 -Y 8
+move-pane -t %1 -R 5 -D 3
+move-pane -t %1 -L 4 -U 2
+move-pane -t %1 -X 25% -Y 25%
+move-pane -t %1 -P center
+resize-pane -t %1 -x 40 -y 12
+resize-pane -t %1 -R 4 -D 2
+resize-pane -t %1 -L 3 -U 1
+resize-pane -t %1 -x 50% -y 50%
+new-pane -t %0 -B none -x 20 -y 6 -X 5 -Y 2
+move-pane -t %2 -X 12 -Y 4
+resize-pane -t %2 -x 24 -y 8
+resize-pane -t %2 -L 2 -U 1

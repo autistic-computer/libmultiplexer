@@ -1,0 +1,29 @@
+{
+  "mode": "random",
+  "tmux_only": false,
+  "compared": 10,
+  "matched": 9,
+  "mismatched": 1,
+  "server_gone": [],
+  "mismatches": [
+    {
+      "index": 7,
+      "kind": "string",
+      "category": "basic",
+      "input": {
+        "text": "list-sessions",
+        "hex": "6c6973742d73657373696f6e73"
+      },
+      "tmux": {
+        "ok": true,
+        "commands": "list-sessions",
+        "hex": "6c6973742d73657373696f6e73"
+      },
+      "model": {
+        "ok": false,
+        "error": "syntax error",
+        "hex": "73796e746178206572726f72"
+      }
+    }
+  ]
+}

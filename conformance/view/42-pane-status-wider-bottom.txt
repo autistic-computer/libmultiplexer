@@ -1,0 +1,7 @@
+size: 24 10
+set-window-option pane-border-status bottom
+set-window-option pane-border-indicators both
+set-window-option pane-border-format 'OVERFLOWING-BOTTOM-PANE-STATUS-TEXT-1234567890'
+split-window -h
+split-window -v
+select-pane -t 0

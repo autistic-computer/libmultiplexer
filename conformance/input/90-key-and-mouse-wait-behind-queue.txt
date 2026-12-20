@@ -1,0 +1,16 @@
+size: 80 24
+engine-only: true
+setup: set-option -g mouse on
+setup: split-window -h
+setup: select-pane -t %0
+bind-cmd: -T root F1 'wait-for hold ; swap-pane -d -s %0 -t %1 ; select-pane -t %1'
+bind-cmd: -T root z 'set-option -gFa @hits "z|#{pane_id}," ; select-pane -t %0'
+bind-cmd: -T root MouseDown1Pane 'set-option -gFa @hits "m|#{mouse_pane}|#{pane_id},"'
+key: F1
+key: x
+key: z
+key: y
+mouse: down 1 5 5
+mouse: up 1 5 5
+wait: 100
+cmd: wait-for -S hold

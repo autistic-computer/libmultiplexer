@@ -1,0 +1,6 @@
+kind prompt
+mode emacs
+type command
+flags single
+initial pre
+keys z

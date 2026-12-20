@@ -1,0 +1,2 @@
+kind confirm
+keys Up y

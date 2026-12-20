@@ -1,0 +1,14 @@
+size: 80 24
+setup: set-option -g mouse on
+setup: split-window -h
+setup: select-pane -t 0
+bind: -T root WheelUpPane wheel_up
+bind: -T root WheelDownPane wheel_down
+bind: -T root S-WheelUpPane shift_wheel_up
+bind: -T root C-WheelDownPane ctrl_wheel_down
+bind: -T root M-WheelUpPane meta_wheel_up
+mouse: wheel-up 10 5
+mouse: wheel-down 50 10
+mouse: wheel-up 12 6 shift
+mouse: wheel-down 52 12 ctrl
+mouse: wheel-up 14 7 meta

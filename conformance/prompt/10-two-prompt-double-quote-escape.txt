@@ -1,0 +1,6 @@
+kind prompt
+mode emacs
+type command
+prompts a,b
+template %1%|%2
+keys x " \ $ ; ~ Enter y $ Enter

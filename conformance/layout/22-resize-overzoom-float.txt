@@ -1,0 +1,7 @@
+split-window -h -d -E -t %0
+new-pane -AdE -t %0
+resize-pane -Z -t %0
+resize-pane -x 30 -y 10 -t %2
+list-panes -t @0 -F '#{pane_id} #{pane_width} #{pane_height} #{pane_floating_flag}'
+resize-pane -Z -t %0
+list-panes -t @0 -F '#{pane_id} #{pane_width} #{pane_height} #{pane_floating_flag}'

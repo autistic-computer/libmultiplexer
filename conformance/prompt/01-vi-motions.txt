@@ -1,0 +1,5 @@
+kind prompt
+mode vi
+type command
+initial foo/bar baz-qux
+keys Escape 0 w i [ Escape e a ] Escape W i < Escape E a > Escape B i ( Escape b i { Escape $ a ! Escape ^ i @ Escape l x BSpace C-h Enter

@@ -1,0 +1,8 @@
+size: 80 24
+bind: -T prefix p prefix_p
+bind: -T root r root_r
+key: C-b
+key: r
+key: p
+key: C-b
+key: p

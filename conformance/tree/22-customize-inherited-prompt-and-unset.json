@@ -1,0 +1,26 @@
+{
+  "chooser": "customize",
+  "flags": ["-f", "#{==:#{option_name},status-left}"],
+  "customize_filter_names": ["status-left"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "status-left", "custom-global"]
+  ],
+  "check_option": "status-left",
+  "expected_option_value": "[#{session_name}] ",
+  "expect_requests": ["customize_reset\t3"],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "s"},
+    {"kind": "snapshot_prompt", "expect_label": "(status-left, for session alpha) ", "expect_initial": "custom-global"},
+    {"kind": "prompt_cancel"},
+    {"kind": "key", "key": "u"},
+    {"kind": "snapshot_prompt", "expect_label": "Unset status-left? ", "expect_initial": ""},
+    {"kind": "confirm", "key": "y"},
+    {"kind": "key", "key": "q"}
+  ]
+}

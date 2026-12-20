@@ -1,0 +1,17 @@
+size 80 24
+break-pane -W -s %0
+resize-window -x 60 -y 20
+new-pane -t %0 -x 24 -y 8 -X 5 -Y 2
+resize-window -x 80 -y 24
+join-pane -h -s %0 -t %0
+split-window -h -t %0
+split-window -v -t %2
+split-window -v -t %0
+select-layout even-horizontal
+select-layout even-vertical
+select-layout main-horizontal
+select-layout main-horizontal-mirrored
+select-layout main-vertical
+select-layout main-vertical-mirrored
+select-layout tiled
+select-layout -E -t %0

@@ -1,0 +1,22 @@
+size: 60 14
+set-window-option pane-border-status top
+set-window-option pane-border-lines single
+set-window-option pane-border-format '#[range=pane|#{pane_id}]P#{pane_index}#[norange] #[range=user|tag#{pane_index}]T#[norange]'
+split-window -h
+select-pane -t 0
+split-window -h
+select-pane -t 1
+split-window -v
+select-pane -t 0
+expect-pane-range: 0 0 2 pane|%0
+expect-pane-range: 0 3 4 user|tag0
+expect-pane-range: 1 0 2 pane|%2
+expect-pane-range: 1 3 4 user|tag1
+expect-pane-range: 3 0 2 pane|%1
+expect-pane-range: 3 3 4 user|tag3
+expect-pane-range: 2 0 2 pane|%3
+expect-pane-range: 2 3 4 user|tag2
+expect-owner: 0 0 0
+expect-owner: 3 15 0
+expect-owner: 3 30 1
+expect-owner: 9 30 2

@@ -1,0 +1,14 @@
+size 80 24
+split-window -h -t %0
+new-pane -d -t %0 -x 24 -y 8 -X 5 -Y 2
+new-pane -Ad -t %0 -x 24 -y 8 -X 20 -Y 5
+resize-pane -Z -t %0
+resize-pane -t %3 -x 30 -y 10
+resize-pane -t %3 -L 2 -U 1
+resize-pane -t %0 -R 5
+resize-pane -Z -t %0
+resize-pane -t %1 -L 4
+resize-pane -Z -t %0
+resize-pane -t %2 -x 28 -y 9
+resize-pane -Z -t %2
+resize-pane -t %2 -x 25

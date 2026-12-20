@@ -1,0 +1,8 @@
+size: 60 16
+engine-only: true
+set-option -g status on
+set-option -g status-position bottom
+set-option -g status-style fg=black,bg=green
+set-option -g status-format[0] "STATUS-BAR-TEXT"
+bind-key -n F1 display-popup -x 8 -y 16 -w 26 -h 6 -b heavy -s bg=blue -S fg=white,bg=blue -T " OverStatus " "sleep 60"
+key: F1

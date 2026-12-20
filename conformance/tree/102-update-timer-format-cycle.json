@@ -1,0 +1,16 @@
+{
+  "chooser": "buffer",
+  "flags": ["-F", "#{buffer_name}: #{buffer_sample}"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "w0", "-x", "80", "-y", "24", "sleep 300"],
+    ["set-option", "-g", "status-interval", "0"],
+    ["set-option", "-g", "status-format[0]", "#{A:a,b}"],
+    ["set-buffer", "-b", "b0", "first"]
+  ],
+  "actions": [
+    {"kind": "command", "argv": ["set-buffer", "-b", "b1", "second"]},
+    {"kind": "wait", "ms": 350},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "q"}
+  ]
+}

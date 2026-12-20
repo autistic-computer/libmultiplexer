@@ -1,0 +1,41 @@
+size: 80 24
+engine-only: true
+setup: set-option -g default-shell /bin/sh
+setup: customize-mode -t %0
+key: C-s
+key: s
+key: h
+key: e
+key: l
+key: l
+key: Enter
+key: S
+key: C-a
+key: C-k
+key: /
+key: n
+key: o
+key: p
+key: e
+key: Enter
+wait: 50
+cmd: set-option -gFa @hits "bad|#{default-shell},"
+key: S
+key: C-a
+key: C-k
+key: /
+key: u
+key: s
+key: r
+key: /
+key: b
+key: i
+key: n
+key: /
+key: e
+key: n
+key: v
+key: Enter
+wait: 50
+cmd: set-option -gFa @hits "good|#{default-shell},"
+key: q

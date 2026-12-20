@@ -1,0 +1,6 @@
+new-session -d -s r5b -n main -x 80 -y 24 cat -
+set-option -g default-shell /bin/sh
+respawn-pane -k -t r5b:0.0 cat -
+respawn-window -k -t r5b:0 cat -
+run-shell -t r5b:0.0 true
+display-message -t r5b:0.0 -p "#{pane_in_mode}|#{pane_mode}"

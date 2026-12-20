@@ -1,0 +1,8 @@
+kind prompt
+mode emacs
+type command
+history command alpha
+history command beta
+history command gamma
+history search ignored-search
+keys Up Up Up Up Down Space o k Enter

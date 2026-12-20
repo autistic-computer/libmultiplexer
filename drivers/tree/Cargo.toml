@@ -1,0 +1,24 @@
+[package]
+name = "multiplexer-driver-tree"
+description = "Conformance driver for the tree chooser state machine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tree-driver"
+path = "src/main.rs"
+
+[dependencies]
+multiplexer-engine = { path = "../../crates/multiplexer-engine" }
+multiplexer-modes = { path = "../../crates/multiplexer-modes" }
+multiplexer-sim = { path = "../../crates/multiplexer-sim" }
+multiplexer-state = { path = "../../crates/multiplexer-state" }
+multiplexer-text = { path = "../../crates/multiplexer-text" }
+multiplexer-view = { path = "../../crates/multiplexer-view" }
+
+[lints]
+workspace = true

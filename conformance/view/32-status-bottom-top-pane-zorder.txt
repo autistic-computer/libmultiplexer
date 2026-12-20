@@ -1,0 +1,6 @@
+size: 20 10
+set-option status off
+set-window-option pane-border-status bottom
+set-window-option pane-border-format ''
+split-window -h
+split-window -f -b -v

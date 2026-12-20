@@ -1,0 +1,24 @@
+new-session -d -s pp -n main -x 80 -y 24 cat -
+display-message -p -t pp:0.0 '#{pane_pipe}'
+pipe-pane -t pp:0.0 'cat >/dev/null'
+display-message -p -t pp:0.0 '#{pane_pipe}'
+pipe-pane -o -t pp:0.0 'cat >/dev/null'
+display-message -p -t pp:0.0 '#{pane_pipe}'
+pipe-pane -o -t pp:0.0 'cat >/dev/null'
+display-message -p -t pp:0.0 '#{pane_pipe}'
+pipe-pane -O -t pp:0.0 'cat >/dev/null'
+display-message -p -t pp:0.0 '#{pane_pipe}'
+pipe-pane -t pp:0.0 ''
+display-message -p -t pp:0.0 '#{pane_pipe}'
+pipe-pane -t pp:0.0
+display-message -p -t pp:0.0 '#{pane_pipe}'
+pipe-pane -I -O -t pp:0.0 'cat >/dev/null'
+display-message -p -t pp:0.0 '#{pane_pipe}'
+pipe-pane -t pp:0.0
+display-message -p -t pp:0.0 '#{pane_pipe}'
+split-window -d -I -t pp:0.0
+pipe-pane -t pp:0.1 'cat >/dev/null'
+set-option -g remain-on-exit on
+model-only: host-next-pane-exits 0
+split-window -d -W -t pp:0.0 sh -c 'exit 0'
+pipe-pane -t pp:0.2 'cat >/dev/null'

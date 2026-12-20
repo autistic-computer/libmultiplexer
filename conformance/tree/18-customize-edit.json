@@ -1,0 +1,20 @@
+{
+  "chooser": "customize",
+  "flags": ["-f", "#{||:#{==:#{option_name},mouse},#{==:#{option_name},escape-time}}"],
+  "customize_filter_names": ["mouse", "escape-time"],
+  "setup": [
+    ["new-session", "-d", "-s", "alpha", "-n", "win0", "-x", "80", "-y", "24", "sleep 300"]
+  ],
+  "check_option": "mouse",
+  "expected_option_value": "off",
+  "expect_requests": ["customize_toggle_flag\t6d6f757365\tGlobalSession"],
+  "actions": [
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "key", "key": "Right"},
+    {"kind": "key", "key": "Down"},
+    {"kind": "snapshot"},
+    {"kind": "key", "key": "S"},
+    {"kind": "key", "key": "q"}
+  ]
+}

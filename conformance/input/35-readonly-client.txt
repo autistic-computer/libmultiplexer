@@ -1,0 +1,8 @@
+size: 80 24
+client: B readonly
+bind: -T prefix k prefix_k
+key: A a
+key: B b
+key: B C-b
+key: B z
+key: A c

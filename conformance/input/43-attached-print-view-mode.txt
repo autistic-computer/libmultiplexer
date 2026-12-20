@@ -1,0 +1,12 @@
+size: 80 24
+engine-only: true
+check-geom: true
+bind-cmd: -T root F6 display-message -p hello
+bind-cmd: -T copy-mode q send-keys -X cancel
+key: F6
+cmd: set-option -gFa @hits "after-print|#{pane_in_mode}|#{pane_mode},"
+key: F6
+cmd: set-option -gFa @hits "second-print|#{pane_in_mode}|#{pane_mode},"
+key: q
+cmd: set-option -gFa @hits "after-q|#{pane_in_mode}|#{pane_mode},"
+key: x

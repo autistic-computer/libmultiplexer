@@ -1,0 +1,19 @@
+[package]
+name = "multiplexer-driver-parse"
+description = "Conformance driver for tmuxspec's parse harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "parse-driver"
+path = "src/main.rs"
+
+[dependencies]
+multiplexer-lang = { path = "../../crates/multiplexer-lang" }
+
+[lints]
+workspace = true

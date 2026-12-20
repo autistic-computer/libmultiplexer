@@ -1,0 +1,7 @@
+kind prompt
+mode emacs
+type command
+prompts first,second
+initial one,two
+template %1/%2
+keys - a Enter BSpace 2 Enter

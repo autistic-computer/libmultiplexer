@@ -1,0 +1,263 @@
+{
+  "schema": 1,
+  "differences": [
+    {
+      "id": "keys.list-notes-missing-table-exit",
+      "decision": "fix",
+      "commands": [
+        ["new-session", "-d", "-s", "s0", "sleep", "300"],
+        ["unbind-key", "-aT", "prefix"],
+        ["list-keys", "-N"]
+      ],
+      "tmux": {
+        "exit": 1,
+        "stdout": "",
+        "stderr": "server exited unexpectedly\n"
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "list-keys -N without -T skips a missing prefix or root table and lists what exists instead of dereferencing null and ending the server"
+    },
+    {
+      "id": "keys.ctrl-nul-strchr",
+      "decision": "fix",
+      "commands": [
+        ["send-keys", "C-[NUL]"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "C-[NUL] fails Ctrl key encoding instead of matching the C string terminator in standard_map[0] and emitting 0x00, so send-keys falls back to literal bytes 432d5b4e554c5d instead of 00"
+    },
+    {
+      "id": "keys.meta-ctrl-reject-partial",
+      "decision": "fix",
+      "commands": [
+        ["send-keys", "M-C-#"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": true,
+        "lines": []
+      },
+      "why": "M-C-# validates the Ctrl base key before emitting ESC, so send-keys falls back to literal bytes 4d2d432d23 without writing a stray 0x1b byte (1b4d2d432d23 in tmux)"
+    },
+    {
+      "id": "limit.keys.tables",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "t0", "a", "display-message"],
+        ["...repeat bind-key -T t1..t250 a display-message (256 tables including 5 defaults)..."],
+        ["bind-key", "-T", "t251", "a", "display-message"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key tables (max 256)"
+      },
+      "why": "Library caps key tables at 256; tmux inserts into an unbounded RB-tree in key-bindings.c (key_bindings_get_table), read from source"
+    },
+    {
+      "id": "limit.keys.bindings-per-table",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "t0", "0x20", "display-message"],
+        ["...repeat bind-key -T t0 for 4096 distinct keys..."],
+        ["bind-key", "-T", "t0", "0x1020", "display-message"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key bindings per table (max 4096)"
+      },
+      "why": "Library caps bindings in one key table at 4,096; tmux inserts into an unbounded RB-tree in key-bindings.c (key_bindings_add), read from source"
+    },
+    {
+      "id": "limit.keys.table-name-bytes",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "<1025 'a' bytes>", "x", "display-message"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key table name bytes (max 1024)"
+      },
+      "why": "Library caps key table names at 1,024 bytes; tmux duplicates table names with no length cap in key-bindings.c (key_bindings_get_table), read from source"
+    },
+    {
+      "id": "limit.keys.note-bytes",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "t0", "-N", "<4097 'a' bytes>", "x", "display-message"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key binding note bytes (max 4096)"
+      },
+      "why": "Library caps key binding notes at 4,096 bytes; tmux duplicates notes with no length cap in key-bindings.c (key_bindings_add), read from source"
+    },
+    {
+      "id": "limit.keys.command-bytes",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "t0", "x", "display-message", "<65521 'a' bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key binding command bytes (max 65536)"
+      },
+      "why": "Library caps one key binding command at 65,536 bytes; tmux stores the parsed command list with no byte cap in key-bindings.c (key_bindings_add, reachable via source-file bypassing the 16,384-byte client imsg cap), read from source"
+    },
+    {
+      "id": "limit.keys.total-bytes",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "t0", "0x20", "display-message", "<65518 'a' bytes>"],
+        ["...repeat bind-key -T t0 until 4194304 total bytes are live..."],
+        ["bind-key", "-T", "t0", "x", "display-message"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key store total bytes (max 4194304)"
+      },
+      "why": "Library caps total table name, note and command bytes across all key tables at 4 MiB (4,194,304 bytes); tmux tracks no total byte cap across key tables in key-bindings.c (key_bindings_add), read from source"
+    },
+    {
+      "id": "limit.keys.prefix-bytes",
+      "decision": "fix",
+      "commands": [
+        ["list-keys", "-N", "-P", "<4097 'a' bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "<notes rows prefixed by 4097 'a' bytes>",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key listing prefix bytes (max 4096)"
+      },
+      "why": "Library caps the list-keys -P prefix at 4,096 bytes before allocating; tmux duplicates -P with no length cap in cmd-list-keys.c (cmd_list_keys_get_prefix), read from source"
+    },
+    {
+      "id": "limit.keys.list-output-bytes",
+      "decision": "fix",
+      "commands": [
+        ["bind-key", "-T", "t0", "x", "display-message", "<65520 'a' bytes>"],
+        ["list-keys", "-T", "t0", "-F", "<257 copies of #{key_command}>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "<16842752-byte expanded row>\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key listing output bytes (max 16777216)"
+      },
+      "why": "Library caps the whole list-keys reply at 16 MiB (16,777,216 bytes) before allocating each row; tmux prints every expanded row with no total output cap in cmd-list-keys.c (cmd_list_keys_exec), read from source"
+    },
+    {
+      "id": "limit.keys.format-bytes",
+      "decision": "fix",
+      "commands": [
+        ["list-keys", "-T", "t0", "-F", "<65537 'a' bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "<65537 'a' bytes>\n",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key format bytes (max 65536)"
+      },
+      "why": "Library caps list-keys -F and send-keys -N format inputs at 65,536 bytes before allocating; tmux passes any template length to format_expand in cmd-list-keys.c (cmd_list_keys_exec) and cmd-send-keys.c (cmd_send_keys_exec), read from source"
+    },
+    {
+      "id": "limit.keys.format-steps",
+      "decision": "fix",
+      "commands": [
+        ["list-keys", "-T", "t0", "-F", "<conditional template exceeding 1000000 scan and expansion steps>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "<expanded line>",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for key format steps (max 1000000)"
+      },
+      "why": "Library caps one format expansion at 1,000,000 deterministic steps instead of tmux's 100 ms wall-clock FORMAT_TIME_LIMIT in format.c (format_expand_time), read from source"
+    },
+    {
+      "id": "limit.keys.send-bytes",
+      "decision": "fix",
+      "commands": [
+        ["send-keys", "-l", "<1048577 'a' bytes>"]
+      ],
+      "tmux": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "library": {
+        "ok": false,
+        "lines": [],
+        "error": "limit reached for send-keys bytes (max 1048576)"
+      },
+      "why": "Library caps send-keys input and encoded pane bytes at 1 MiB (1,048,576 bytes) before allocating; tmux iterates all arguments with no total byte cap in cmd-send-keys.c (cmd_send_keys_exec, reachable via source-file), read from source"
+    }
+  ]
+}
