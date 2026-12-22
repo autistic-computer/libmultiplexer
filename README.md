@@ -9,7 +9,7 @@
 <samp>
 ---<br>
 name: libmultiplexer<br>
-description: a multiplexer core to embed<br>
+description: terminal multiplexer core for Rust and C<br>
 status: alpha<br>
 license: mit or apache-2.0<br>
 version: 0.1.0+tmux.3.8a<br>
@@ -21,19 +21,21 @@ version: 0.1.0+tmux.3.8a<br>
 
 <br clear="left">
 
-libmultiplexer is a library that holds the core of a terminal multiplexer, for programs that want tmux's behavior without running tmux.
+libmultiplexer lets you run tmux commands in your app without a tmux server.
 
-- It implements tmux 3.8a's command surface: all 92 commands, the command language, layouts, options, target resolution, formats, key tables, hooks, and an engine that runs them.
-- It does no I/O. The program that embeds it owns the terminals, the sockets and the clock, and is asked for that work through typed requests.
-- It says what to draw, as data: pane borders, status lines, prompts, menus, popups, choosers. It routes keys and mouse events.
-- It has a C header, so a program in any language can embed it. The [host contract](docs/host-contract.md#what-the-c-interface-does-not-carry) lists the few things the header leaves out.
-- Its modules are compared with tmux 3.8a, most of them through the harnesses of [tmuxspec](https://github.com/autistic-computer/tmuxspec), a Lean model of tmux. Where the library fixes a tmux bug, the difference is recorded under `conformance/`, and the [quirks page](docs/quirks.md) lists every tmux bug found with what the library does about it.
+- Manages sessions, linked windows, panes and layouts.
+- Supports all [92 commands] in tmux 3.8a, plus options, formats and hooks.
+- Routes keystrokes and mouse events through tmux key tables.
+- Gives you pane positions, borders, status lines, prompts and menus to draw.
 
-Start with [EMBEDDING.md](EMBEDDING.md) for what the library does and what a host must implement. The pages under [docs](docs/README.md) have the full host contract, the limits, and how the library is compared with tmux.
+[92 commands]: docs/commands.md
+
+The library does no I/O. It asks your app (the host) to start processes,
+resize PTYs and read files. You supply the clock and draw the screen.
 
 ## <samp>use</samp>
 
-A Rust host depends on the engine and the state crates:
+Add these crates to `Cargo.toml`.
 
 ```toml
 [dependencies]
@@ -41,86 +43,89 @@ multiplexer-engine = "0.1"
 multiplexer-state = "0.1"
 ```
 
-The host passes a command and the time in, carries out the requests that come back, and reads the replies:
+Save this as `src/main.rs`. The `new-session` command creates a detached
+session named `work` with one window, `sh`. The example answers the engine's
+`StartPane` request with a simulated process ID, so you can try it without
+opening a PTY or starting a shell.
 
 ```rust
 use multiplexer_engine::{
-    Caller, CompletionOutcome, Engine, EngineStartup, Input, Output,
-    ReplyKind, RequestKind,
+    Caller, CompletionOutcome, Engine, Input, Output, ReplyKind, RequestKind,
 };
-use multiplexer_state::Limits;
+use multiplexer_state::{Limits, LimitsError};
 
-let limits = Limits {
-    sessions: 8,
-    windows: 16,
-    links: 16,
-    panes: 32,
-    panes_per_window: 16,
-    queue_depth: 64,
-};
-let startup = EngineStartup {
-    time_zone: Some(b"UTC".to_vec()),
-    ..EngineStartup::default()
-};
-let mut engine = Engine::try_new_with_startup(limits, &startup)?;
-let mut output = Output::new();
-let mut now_ms = 1_700_000_000_000;
+fn main() -> Result<(), LimitsError> {
+    let mut engine = Engine::try_new(Limits {
+        sessions: 8,
+        windows: 16,
+        links: 16,
+        panes: 32,
+        panes_per_window: 16,
+        queue_depth: 64,
+    })?;
+    let mut output = Output::new();
 
-engine.submit(
-    now_ms,
-    Input::Command {
+    let command = Input::CommandText {
         client: None,
         caller: Caller::empty(),
-        arguments: &[b"new-session", b"-d", b"-s", b"work", b"-n", b"sh"],
-    },
-    &mut output,
-);
-let start_id = output
-    .requests()
-    .iter()
-    .find(|req| matches!(req.kind, RequestKind::StartPane { .. }))
-    .expect("StartPane request")
-    .id;
+        text: b"new-session -dP -s work -n sh -F '#S:#W (pid #{pane_pid})'",
+    };
+    engine.submit(0, command, &mut output);
 
-output.clear();
-now_ms += 1;
-engine.submit(
-    now_ms,
-    Input::Completion {
-        request: start_id,
+    let start = &output.requests()[0];
+    assert!(matches!(start.kind, RequestKind::StartPane { .. }));
+    let started = Input::Completion {
+        request: start.id,
         outcome: CompletionOutcome::Started { pid: 1000 },
-    },
-    &mut output,
-);
-assert_eq!(
-    output.replies()[0].kind,
-    ReplyKind::Ok { lines: Vec::new() },
-);
+    };
+    output.clear();
+    engine.submit(1, started, &mut output);
 
-output.clear();
-now_ms += 1;
-engine.submit(
-    now_ms,
-    Input::Command {
-        client: None,
-        caller: Caller::empty(),
-        arguments: &[
-            b"list-sessions",
-            b"-F",
-            b"#{session_name}:#{window_name}",
-        ],
-    },
-    &mut output,
-);
-assert_eq!(
-    output.replies()[0].kind,
-    ReplyKind::Ok {
-        lines: vec![b"work:sh".to_vec()],
-    },
-);
-assert_eq!(engine.deadline(), Some(1_700_003_600_000));
+    match &output.replies()[0].kind {
+        ReplyKind::Ok { lines } => {
+            for line in lines {
+                println!("{}", String::from_utf8_lossy(line));
+            }
+        }
+        reply => panic!("{reply:?}"),
+    }
+    Ok(())
+}
 ```
 
-`cargo doc --open -p multiplexer-engine` builds the reference for the engine and the crates it depends on, with this loop and the rest of the host interface on its front page. A program in another language links `multiplexer-ffi` and includes `multiplexer.h`.
+```console
+$ cargo run --quiet
+work:sh (pid 1000)
+```
+
+## <samp>embedding</samp>
+
+Pass the current time in milliseconds as the first argument to `submit`.
+After each call, read the replies, handle requests in order and clear `Output`.
+
+The [embedding guide] walks through the host loop. The [Rust API] documents
+each input, request and reply. The tests include hosts in [Rust] and [C].
+
+[embedding guide]: EMBEDDING.md
+[Rust API]: https://docs.rs/multiplexer-engine/
+[Rust]: crates/multiplexer-ffi/tests/host_twin.rs
+[C]: crates/multiplexer-ffi/tests/host.c
+
+For C, link `multiplexer_ffi` and include [`multiplexer.h`][header].
+The [host contract] lists the differences between the Rust and C APIs.
+
+[header]: crates/multiplexer-ffi/include/multiplexer.h
+[host contract]: docs/host-contract.md#what-the-c-interface-does-not-carry
+
+## <samp>compatibility</samp>
+
+The [conformance tests] run the same inputs through libmultiplexer and tmux.
+Most use the test harnesses from [tmuxspec], a Lean model of tmux.
+The [quirks page] shows how to reproduce the bugs these tests found and
+which ones libmultiplexer fixes.
+
+[conformance tests]: docs/conformance.md
+[tmuxspec]: https://github.com/autistic-computer/tmuxspec
+[quirks page]: docs/quirks.md
 
 <a href="https://autistic.computer"><kbd> /{&gt; autistic.computer </kbd></a>
