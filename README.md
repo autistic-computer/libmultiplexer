@@ -9,7 +9,7 @@
 <samp>
 ---<br>
 name: libmultiplexer<br>
-description: terminal multiplexer core for Rust and C<br>
+description: tmux as a library<br>
 status: alpha<br>
 license: mit or apache-2.0<br>
 version: 0.1.0+tmux.3.8a<br>
@@ -21,19 +21,34 @@ version: 0.1.0+tmux.3.8a<br>
 
 <br clear="left">
 
-libmultiplexer lets you run tmux commands in your app without a tmux server.
+libmultiplexer is an embeddable, Sans-I/O tmux core with Rust and C APIs.
 
-- Manages sessions, linked windows, panes and layouts.
-- Supports all [92 commands] in tmux 3.8a, plus options, formats and hooks.
-- Routes keystrokes and mouse events through tmux key tables.
-- Gives you pane positions, borders, status lines, prompts and menus to draw.
+- Manages sessions, linked windows, panes and layouts in memory.
+- Runs all [92 commands] in tmux 3.8a, with aliases, formats and hooks.
+- Routes keys and mouse events through tmux's key tables and modes.
+- Builds each client's view, including borders, status lines, menus and popups.
 
 [92 commands]: docs/commands.md
 
-The library does no I/O. It asks your app (the host) to start processes,
-resize PTYs and read files. You supply the clock and draw the screen.
+The core runs in your process without a tmux server. Your event loop supplies
+commands, events and the current time. The core returns replies, typed requests
+and the next deadline. Your app owns the PTYs, processes, terminal emulator
+and renderer.
 
 ## <samp>use</samp>
+
+Create an 80×24 window with `new-session`, then split it with `split-window -h`.
+The core sends your app three requests.
+
+```text
+start  %0  80x24
+start  %1  39x24
+resize %0  40x24
+```
+
+The two panes share 79 columns. The border takes one. This Rust host prints
+the requests and supplies simulated process IDs, so you can run it without
+opening a PTY or starting a shell.
 
 Add these crates to `Cargo.toml`.
 
@@ -43,65 +58,66 @@ multiplexer-engine = "0.1"
 multiplexer-state = "0.1"
 ```
 
-Save this as `src/main.rs`. The `new-session` command creates a detached
-session named `work` with one window, `sh`. The example answers the engine's
-`StartPane` request with a simulated process ID, so you can try it without
-opening a PTY or starting a shell.
+Save this as `src/main.rs` and try it with `cargo run --quiet`.
 
 ```rust
 use multiplexer_engine::{
-    Caller, CompletionOutcome, Engine, Input, Output, ReplyKind, RequestKind,
+    Caller, CompletionOutcome::Started, Engine, Input, Output,
+    RequestKind::{ResizePane, StartPane},
 };
 use multiplexer_state::{Limits, LimitsError};
+use std::collections::VecDeque;
 
 fn main() -> Result<(), LimitsError> {
-    let mut engine = Engine::try_new(Limits {
-        sessions: 8,
-        windows: 16,
-        links: 16,
-        panes: 32,
-        panes_per_window: 16,
-        queue_depth: 64,
-    })?;
+    let mut engine = Engine::try_new(LIMITS)?;
     let mut output = Output::new();
-
-    let command = Input::CommandText {
+    let commands = Input::CommandText {
         client: None,
         caller: Caller::empty(),
-        text: b"new-session -dP -s work -n sh -F '#S:#W (pid #{pane_pid})'",
+        text: b"new-session -d -x 80 -y 24; split-window -h",
     };
-    engine.submit(0, command, &mut output);
 
-    let start = &output.requests()[0];
-    assert!(matches!(start.kind, RequestKind::StartPane { .. }));
-    let started = Input::Completion {
-        request: start.id,
-        outcome: CompletionOutcome::Started { pid: 1000 },
-    };
-    output.clear();
-    engine.submit(1, started, &mut output);
+    let now_ms = 0;
+    let mut inputs = VecDeque::from([commands]);
+    while let Some(input) = inputs.pop_front() {
+        output.clear();
+        engine.submit(now_ms, input, &mut output);
 
-    match &output.replies()[0].kind {
-        ReplyKind::Ok { lines } => {
-            for line in lines {
-                println!("{}", String::from_utf8_lossy(line));
+        for request in output.requests() {
+            match &request.kind {
+                StartPane { pane, width, height, .. } => {
+                    println!("start  {pane}  {width}x{height}");
+                    let pid = 1000 + pane.raw();
+                    inputs.push_back(Input::Completion {
+                        request: request.id,
+                        outcome: Started { pid },
+                    });
+                }
+                ResizePane { pane, width, height } => {
+                    println!("resize {pane}  {width}x{height}");
+                }
+                other => eprintln!("{other:?}"),
             }
         }
-        reply => panic!("{reply:?}"),
     }
     Ok(())
 }
-```
 
-```console
-$ cargo run --quiet
-work:sh (pid 1000)
+const LIMITS: Limits = Limits {
+    sessions: 1,
+    windows: 1,
+    links: 1,
+    panes: 2,
+    panes_per_window: 2,
+    queue_depth: 8,
+};
 ```
 
 ## <samp>embedding</samp>
 
-Pass the current time in milliseconds as the first argument to `submit`.
-After each call, read the replies, handle requests in order and clear `Output`.
+A real host opens a PTY and starts a process for each `StartPane` request.
+It sends the process ID back with the request ID so the core can resume the
+command. `ResizePane` needs no reply.
 
 The [embedding guide] walks through the host loop. The [Rust API] documents
 each input, request and reply. The tests include hosts in [Rust] and [C].
