@@ -85,6 +85,7 @@ const COMPACT_MIN_BYTES: usize = 8_192;
 const COMPACT_MIN_PARSED: usize = 512;
 const NO_SPAN: u32 = u32::MAX;
 const NO_PARSED: u32 = u32::MAX;
+const DEFAULT_PARSED_TAG: u32 = 1 << 31;
 
 /// Capacity caps passed to [`Store::try_new`] and [`Store::try_with_defaults`].
 ///
@@ -533,7 +534,7 @@ pub struct SendOutput {
 }
 
 /// Borrowed view of one key binding in a [`Store`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub struct BindingView<'a> {
     pub key: KeyCode,
     /// Formatted command text as shown by `list-keys`.
@@ -544,13 +545,40 @@ pub struct BindingView<'a> {
     pub note: Option<&'a [u8]>,
     pub repeat: Repeat,
     parsed: Option<&'a Arc<[Command]>>,
+    default_index: Option<u16>,
+}
+
+impl PartialEq for BindingView<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.command == other.command
+            && self.note == other.note
+            && self.repeat == other.repeat
+            && match (self.default_index, other.default_index) {
+                (Some(a), Some(b)) => a == b,
+                (None, None) => self.commands == other.commands,
+                _ => self.resolved_commands() == other.resolved_commands(),
+            }
+    }
 }
 
 impl BindingView<'_> {
+    fn resolved_commands(&self) -> &[Command] {
+        if !self.commands.is_empty() {
+            return self.commands;
+        }
+        self.default_index
+            .map_or(&[], |idx| default_parsed_command(usize::from(idx)).as_ref())
+    }
+
     /// Clones the shared `Arc<[Command]>` handle if this binding holds
     /// pre-parsed commands.
     pub fn shared_commands(&self) -> Option<Arc<[Command]>> {
-        self.parsed.cloned()
+        if let Some(parsed) = self.parsed {
+            return Some(Arc::clone(parsed));
+        }
+        self.default_index
+            .map(|idx| Arc::clone(default_parsed_command(usize::from(idx))))
     }
 }
 
@@ -848,21 +876,38 @@ impl Store {
     /// and snapshots.
     pub fn try_with_defaults(limits: Limits) -> Result<Self, InitError> {
         let mut store = Self::try_new(limits).map_err(InitError::Limits)?;
-        let default_cmds = default_parsed_commands();
-        for (entry, cmds) in DEFAULT_BINDINGS.iter().zip(default_cmds.iter()) {
+        let mut exact_bytes = 0usize;
+        let mut prev_table: &[u8] = b"";
+        for entry in DEFAULT_BINDINGS {
+            if entry.table != prev_table {
+                exact_bytes = exact_bytes.saturating_add(entry.table.len());
+                prev_table = entry.table;
+            }
+            let entry_len = entry
+                .command
+                .len()
+                .saturating_add(entry.note.map_or(0, <[u8]>::len));
+            exact_bytes = exact_bytes.saturating_add(entry_len.saturating_mul(2));
+        }
+        store
+            .bytes
+            .reserve_exact(exact_bytes.min(limits.total_bytes as usize));
+        for (idx, entry) in DEFAULT_BINDINGS.iter().enumerate() {
             let repeat = if entry.repeat {
                 Repeat::Yes
             } else {
                 Repeat::No
             };
+            let default_slot =
+                DEFAULT_PARSED_TAG | u32::try_from(idx).expect("default binding index fits in u32");
             store
-                .add_binding(
+                .add_binding_slot(
                     entry.table,
                     KeyCode::from_raw(entry.key),
                     entry.note,
                     repeat,
                     Some(entry.command),
-                    Some(Arc::clone(cmds)),
+                    default_slot,
                 )
                 .map_err(InitError::Limit)?;
         }
@@ -883,15 +928,23 @@ impl Store {
         self.find_table(c_string(name)).is_some()
     }
 
-    fn parsed_slot(&self, slot: u32) -> Option<&Arc<[Command]>> {
-        if slot == NO_PARSED {
-            return None;
-        }
-        self.parsed.get(slot as usize)
-    }
-
-    fn binding_view(&self, entry: BindingRecord) -> BindingView<'_> {
-        let parsed = self.parsed_slot(entry.parsed_slot);
+    fn binding_view(&self, entry: BindingRecord, materialize_default: bool) -> BindingView<'_> {
+        let (parsed, default_index) = if entry.parsed_slot == NO_PARSED {
+            (None, None)
+        } else if (entry.parsed_slot & DEFAULT_PARSED_TAG) != 0 {
+            let idx = (entry.parsed_slot & !DEFAULT_PARSED_TAG) as usize;
+            let parsed = if materialize_default {
+                Some(default_parsed_command(idx))
+            } else {
+                default_parsed_command_cached(idx)
+            };
+            (
+                parsed,
+                Some(u16::try_from(idx).expect("default binding index fits in u16")),
+            )
+        } else {
+            (self.parsed.get(entry.parsed_slot as usize), None)
+        };
         BindingView {
             key: entry.key,
             command: entry.command.slice(&self.bytes),
@@ -899,6 +952,7 @@ impl Store {
             note: entry.note().map(|span| span.slice(&self.bytes)),
             repeat: entry.repeat,
             parsed,
+            default_index,
         }
     }
 
@@ -911,7 +965,23 @@ impl Store {
             .binary_search_by_key(&normalized, |record| record.key)
             .ok()
             .map(|pos| self.tables[index].active[pos])?;
-        Some(self.binding_view(entry))
+        Some(self.binding_view(entry, true))
+    }
+
+    /// Looks up the active binding for `key` (normalized) in `table` without
+    /// parsing an unmaterialized built-in default command.
+    ///
+    /// Intended for zero-allocation key routing; call
+    /// [`BindingView::shared_commands`] when the matched binding executes.
+    pub fn binding_for_routing(&self, table: &[u8], key: KeyCode) -> Option<BindingView<'_>> {
+        let index = self.find_table(c_string(table))?;
+        let normalized = key.normalize();
+        let entry = self.tables[index]
+            .active
+            .binary_search_by_key(&normalized, |record| record.key)
+            .ok()
+            .map(|pos| self.tables[index].active[pos])?;
+        Some(self.binding_view(entry, false))
     }
 
     /// Looks up the snapshotted default binding for `key` (normalized) in
@@ -924,7 +994,7 @@ impl Store {
             .binary_search_by_key(&normalized, |record| record.key)
             .ok()
             .map(|pos| self.tables[index].defaults[pos])?;
-        Some(self.binding_view(entry))
+        Some(self.binding_view(entry, true))
     }
 
     /// Ensures the `root` table exists and keeps it empty instead of deleting
@@ -1270,13 +1340,12 @@ impl Store {
         self.check_total_bytes(0, needed)?;
         self.reserve_arena(needed)?;
         for table_idx in 0..self.tables.len() {
-            let active_copy = self.tables[table_idx].active.clone();
-            let mut defaults = Vec::with_capacity(active_copy.len());
-            for record in active_copy {
-                let cmd_bytes = record.command.slice(&self.bytes).to_vec();
-                let note_bytes = record.note().map(|span| span.slice(&self.bytes).to_vec());
-                let cmd_span = self.push_bytes(&cmd_bytes);
-                let note_span = note_bytes.as_deref().map(|bytes| self.push_bytes(bytes));
+            let count = self.tables[table_idx].active.len();
+            let mut defaults = Vec::with_capacity(count);
+            for pos in 0..count {
+                let record = self.tables[table_idx].active[pos];
+                let cmd_span = self.clone_span(record.command);
+                let note_span = record.note().map(|span| self.clone_span(span));
                 defaults.push(BindingRecord::new(
                     record.key,
                     cmd_span,
@@ -1347,6 +1416,56 @@ impl Store {
         };
         let plan = self.plan_add_binding(table, normalized, command_bytes, note)?;
         self.reserve_arena(plan.added_bytes)?;
+        let parsed_slot = parsed.map_or(NO_PARSED, |cmds| self.push_parsed(cmds));
+        self.commit_binding(
+            plan,
+            table,
+            normalized,
+            command_bytes,
+            note,
+            repeat,
+            parsed_slot,
+        );
+        Ok(())
+    }
+
+    fn add_binding_slot(
+        &mut self,
+        table: &[u8],
+        key: KeyCode,
+        note: Option<&[u8]>,
+        repeat: Repeat,
+        command: Option<&[u8]>,
+        parsed_slot: u32,
+    ) -> Result<(), LimitError> {
+        let normalized = key.normalize();
+        let Some(command_bytes) = command else {
+            return self.edit_existing_binding(table, normalized, note, repeat);
+        };
+        let plan = self.plan_add_binding(table, normalized, command_bytes, note)?;
+        self.reserve_arena(plan.added_bytes)?;
+        self.commit_binding(
+            plan,
+            table,
+            normalized,
+            command_bytes,
+            note,
+            repeat,
+            parsed_slot,
+        );
+        Ok(())
+    }
+
+    fn commit_binding(
+        &mut self,
+        plan: AddPlan,
+        table: &[u8],
+        normalized: KeyCode,
+        command_bytes: &[u8],
+        note: Option<&[u8]>,
+        repeat: Repeat,
+        parsed_slot: u32,
+    ) {
         let table_idx = match plan.table_pos {
             Ok(idx) => idx,
             Err(insert_at) => {
@@ -1364,7 +1483,6 @@ impl Store {
         };
         let cmd_span = self.push_bytes(command_bytes);
         let note_span = note.map(|bytes| self.push_bytes(bytes));
-        let parsed_slot = parsed.map_or(NO_PARSED, |cmds| self.push_parsed(cmds));
         let record = BindingRecord::new(normalized, cmd_span, note_span, parsed_slot, repeat);
         if let Some(pos) = plan.existing_pos {
             self.tables[table_idx].active[pos] = record;
@@ -1379,7 +1497,6 @@ impl Store {
         }
         self.adjust_live_bytes(plan.freed_bytes, plan.added_bytes);
         self.maybe_compact();
-        Ok(())
     }
 
     fn plan_add_binding(
@@ -1591,7 +1708,7 @@ impl Store {
     }
 
     fn push_parsed(&mut self, commands: Arc<[Command]>) -> u32 {
-        if self.parsed.len() >= NO_PARSED as usize {
+        if self.parsed.len() >= DEFAULT_PARSED_TAG as usize {
             self.compact();
         }
         let slot = u32::try_from(self.parsed.len()).expect("parsed slot fits in u32");
@@ -1757,7 +1874,7 @@ impl Store {
             self.tables[index]
                 .active
                 .iter()
-                .map(|entry| self.binding_view(*entry)),
+                .map(|entry| self.binding_view(*entry, true)),
         )
     }
 }
@@ -2718,7 +2835,7 @@ fn compact_record(
     if let Some(note) = record.note() {
         record.set_note(Some(copy_span(old_bytes, note, next_bytes)));
     }
-    if record.parsed_slot != NO_PARSED {
+    if record.parsed_slot != NO_PARSED && (record.parsed_slot & DEFAULT_PARSED_TAG) == 0 {
         let old_idx = record.parsed_slot as usize;
         if remap[old_idx] == NO_PARSED {
             let new_slot = u32::try_from(next_parsed.len()).expect("compacted slot fits in u32");
@@ -2729,20 +2846,22 @@ fn compact_record(
     }
 }
 
-fn default_parsed_commands() -> &'static [Arc<[Command]>] {
-    static DEFAULTS: OnceLock<Box<[Arc<[Command]>]>> = OnceLock::new();
-    DEFAULTS.get_or_init(|| {
-        DEFAULT_BINDINGS
-            .iter()
-            .map(|entry| {
-                let unescaped = unescape_top_level_semicolons(entry.command);
-                let mut env = ParseEnv::new();
-                let parsed = parse_string(&ParseContext::empty(), &mut env, &unescaped)
-                    .result
-                    .expect("built-in default binding parses cleanly");
-                Arc::from(parsed)
-            })
-            .collect()
+static DEFAULT_PARSED_CACHE: [OnceLock<Arc<[Command]>>; DEFAULT_BINDINGS.len()] =
+    [const { OnceLock::new() }; DEFAULT_BINDINGS.len()];
+
+fn default_parsed_command_cached(index: usize) -> Option<&'static Arc<[Command]>> {
+    DEFAULT_PARSED_CACHE[index].get()
+}
+
+fn default_parsed_command(index: usize) -> &'static Arc<[Command]> {
+    DEFAULT_PARSED_CACHE[index].get_or_init(|| {
+        let entry = &DEFAULT_BINDINGS[index];
+        let unescaped = unescape_top_level_semicolons(entry.command);
+        let mut env = ParseEnv::new();
+        let parsed = parse_string(&ParseContext::empty(), &mut env, &unescaped)
+            .result
+            .expect("built-in default binding parses cleanly");
+        Arc::from(parsed)
     })
 }
 

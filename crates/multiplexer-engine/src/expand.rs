@@ -16,6 +16,7 @@ use crate::{
 
 pub(crate) const TEMPLATE_CACHE_ENTRIES_MAX: u32 = 4_096;
 pub(crate) const TEMPLATE_CACHE_BYTES_MAX: u32 = 524_288;
+const INITIAL_HASH_BUCKETS_LEN: usize = 64;
 const HASH_BUCKETS_LEN: usize = 8_192;
 
 const NONE_SLOT: u32 = u32::MAX;
@@ -26,6 +27,7 @@ const _: () = assert!(TEMPLATE_CACHE_ENTRIES_MAX > 0);
 const _: () = assert!(TEMPLATE_CACHE_ENTRIES_MAX < NONE_SLOT);
 const _: () = assert!(TEMPLATE_CACHE_BYTES_MAX > 0);
 const _: () = assert!(TEMPLATE_CACHE_BYTES_MAX <= TEMPLATE_BYTES_MAX);
+const _: () = assert!(INITIAL_HASH_BUCKETS_LEN.is_power_of_two());
 const _: () = assert!(HASH_BUCKETS_LEN.is_power_of_two());
 const _: () = assert!(HASH_BUCKETS_LEN >= (TEMPLATE_CACHE_ENTRIES_MAX as usize) * 2);
 
@@ -145,8 +147,8 @@ impl FormatCache {
         }
     }
 
-    fn bucket_index(hash: u64) -> usize {
-        let mask = u64::try_from(HASH_BUCKETS_LEN - 1).expect("bucket mask fits in u64");
+    fn bucket_index(&self, hash: u64) -> usize {
+        let mask = u64::try_from(self.buckets.len() - 1).expect("bucket mask fits in u64");
         usize::try_from(hash & mask).expect("bucket index fits in usize")
     }
 
@@ -187,7 +189,7 @@ impl FormatCache {
         if self.buckets.is_empty() {
             return None;
         }
-        let mut cursor = self.buckets[Self::bucket_index(hash)];
+        let mut cursor = self.buckets[self.bucket_index(hash)];
         while cursor != NONE_SLOT {
             let entry = self.slots[cursor as usize]
                 .as_ref()
@@ -201,7 +203,7 @@ impl FormatCache {
     }
 
     fn unlink_bucket(&mut self, hash: u64, target: u32) {
-        let bucket = Self::bucket_index(hash);
+        let bucket = self.bucket_index(hash);
         let head = self.buckets[bucket];
         if head == target {
             let next = self.slots[target as usize]
@@ -320,11 +322,30 @@ impl FormatCache {
         }
     }
 
+    fn rehash(&mut self, next_len: usize) {
+        self.buckets.clear();
+        self.buckets.resize(next_len, NONE_SLOT);
+        let mask = u64::try_from(next_len - 1).expect("bucket mask fits in u64");
+        for (idx, slot) in self.slots.iter_mut().enumerate() {
+            if let Some(entry) = slot.as_mut() {
+                let bucket =
+                    usize::try_from(entry.hash & mask).expect("bucket index fits in usize");
+                entry.hash_next = self.buckets[bucket];
+                self.buckets[bucket] = u32::try_from(idx).expect("cache slot index fits in u32");
+            }
+        }
+    }
+
     fn insert_front(&mut self, hash: u64, source: &[u8], template: Template, byte_len: u32) -> u32 {
         if self.buckets.is_empty() {
-            self.buckets.resize(HASH_BUCKETS_LEN, NONE_SLOT);
+            self.buckets.resize(INITIAL_HASH_BUCKETS_LEN, NONE_SLOT);
+        } else if (self.count as usize) >= self.buckets.len()
+            && self.buckets.len() < HASH_BUCKETS_LEN
+        {
+            let next_len = (self.buckets.len() * 2).min(HASH_BUCKETS_LEN);
+            self.rehash(next_len);
         }
-        let bucket = Self::bucket_index(hash);
+        let bucket = self.bucket_index(hash);
         let old_head = self.head;
         let entry = CacheEntry {
             hash,

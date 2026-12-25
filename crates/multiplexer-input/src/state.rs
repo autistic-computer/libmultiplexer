@@ -1,24 +1,32 @@
-use std::fmt;
+use std::{fmt, hash};
 
 use multiplexer_text::key::KeyCode;
 
 use crate::{InputError, TABLE_ACTIVITY_MAX, TABLE_NAME_BYTES_MAX, mouse_route::MouseLocation};
 
-const TABLE_NAME_CAPACITY: usize = TABLE_NAME_BYTES_MAX as usize;
+const TABLE_NAME_INLINE_CAPACITY: usize = 32;
 const ROOT_TABLE: &[u8] = b"root";
 const PREFIX_TABLE: &[u8] = b"prefix";
 
 const _: () = assert!(TABLE_NAME_BYTES_MAX <= u16::MAX as u32);
+const _: () = assert!(TABLE_NAME_INLINE_CAPACITY <= u8::MAX as usize);
 
-/// A validated key table name stored inline with no heap allocation.
+#[derive(Clone)]
+enum TableNameStorage {
+    Inline {
+        bytes: [u8; TABLE_NAME_INLINE_CAPACITY],
+        len: u8,
+    },
+    Heap(Box<[u8]>),
+}
+
+/// A validated key table name stored inline for names up to 32 bytes and on
+/// the heap for longer names.
 ///
 /// Table names are raw bytes with no UTF-8 assumption: non-empty, free of NUL
 /// bytes, and at most [`TABLE_NAME_BYTES_MAX`] bytes long.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub struct TableName {
-    bytes: [u8; TABLE_NAME_CAPACITY],
-    len: u16,
-}
+#[derive(Clone)]
+pub struct TableName(TableNameStorage);
 
 impl TableName {
     /// Validates and copies `input` into a `TableName`.
@@ -43,29 +51,50 @@ impl TableName {
     /// [`InputError::TableNameTooLong`] when `input` breaks those rules.
     pub fn try_new(input: &[u8]) -> Result<Self, InputError> {
         validate_table_name(input)?;
-        let mut bytes = [0u8; TABLE_NAME_CAPACITY];
-        bytes[..input.len()].copy_from_slice(input);
-        let len = u16::try_from(input.len()).expect("validated table name length fits in u16");
-        Ok(Self { bytes, len })
-    }
-
-    pub(crate) const fn empty() -> Self {
-        Self {
-            bytes: [0u8; TABLE_NAME_CAPACITY],
-            len: 0,
+        if input.len() <= TABLE_NAME_INLINE_CAPACITY {
+            let mut bytes = [0u8; TABLE_NAME_INLINE_CAPACITY];
+            bytes[..input.len()].copy_from_slice(input);
+            let len = u8::try_from(input.len()).expect("inline table name length fits in u8");
+            Ok(Self(TableNameStorage::Inline { bytes, len }))
+        } else {
+            Ok(Self(TableNameStorage::Heap(input.into())))
         }
     }
 
+    pub(crate) const fn empty() -> Self {
+        Self(TableNameStorage::Inline {
+            bytes: [0u8; TABLE_NAME_INLINE_CAPACITY],
+            len: 0,
+        })
+    }
+
     pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes[..usize::from(self.len)]
+        match &self.0 {
+            TableNameStorage::Inline { bytes, len } => &bytes[..usize::from(*len)],
+            TableNameStorage::Heap(bytes) => bytes,
+        }
     }
 
-    pub const fn len(&self) -> u32 {
-        self.len as u32
+    pub fn len(&self) -> u32 {
+        u32::try_from(self.as_bytes().len()).expect("validated table name length fits in u32")
     }
 
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
+    pub fn is_empty(&self) -> bool {
+        self.as_bytes().is_empty()
+    }
+}
+
+impl PartialEq for TableName {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_bytes() == other.as_bytes()
+    }
+}
+
+impl Eq for TableName {}
+
+impl hash::Hash for TableName {
+    fn hash<H: hash::Hasher>(&self, state: &mut H) {
+        self.as_bytes().hash(state);
     }
 }
 

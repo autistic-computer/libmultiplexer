@@ -3072,7 +3072,7 @@ impl State {
         if self.marked.is_some_and(|mark| mark.pane == src_pane_slot) {
             self.set_marked_slot(None);
         }
-        self.window_layouts[src_window_slot.index() as usize] = Some(src_layout_after);
+        self.set_window_layout(src_window_slot, src_layout_after);
         let src_rec = self.window_record_mut(src_window_slot);
         src_rec.z_order.retain(|&slot| slot != src_pane_slot);
         if src_rec.modal_pane == Some(src_pane_slot) {
@@ -3169,7 +3169,7 @@ impl State {
             })
             .expect("window capacity checked");
         let new_window_slot = WindowSlot::from_index(new_window_index);
-        self.window_layouts[new_window_slot.index() as usize] = Some(new_layout);
+        self.set_window_layout(new_window_slot, new_layout);
         self.register_window_slot(new_window_id, new_window_slot);
         let pane_rec = self.pane_record_mut(pane_slot);
         let pane_id = pane_rec.id;
@@ -3289,7 +3289,7 @@ impl State {
                 final_layout,
                 fix,
             } => {
-                self.window_layouts[dst_window_slot.index() as usize] = Some(final_layout);
+                self.set_window_layout(dst_window_slot, final_layout);
                 self.rebuild_window_from_layout(dst_window_slot);
                 if spec.detach == DetachMode::Select {
                     self.select_link(dst_session_slot, dst_link_slot);
@@ -3319,8 +3319,8 @@ impl State {
                 let src_layout_after = if destroying_src {
                     None
                 } else {
-                    let mut layout = self.window_layouts[src_window_slot.index() as usize]
-                        .take()
+                    let mut layout = self
+                        .take_window_layout(src_window_slot)
                         .expect("non-emptied join source has layout");
                     layout
                         .finish_remove_pane(PaneKey::new(spec.src_pane.raw()))
@@ -3748,7 +3748,7 @@ impl State {
         rec.last_panes.clear();
         rec.z_order.clear();
         rec.z_order.push(first_slot);
-        self.window_layouts[window_slot.index() as usize] = Some(fresh_layout);
+        self.set_window_layout(window_slot, fresh_layout);
         self.record_respawn_window_events(window, first_id, (old_w, old_h), full_rect);
         self.select_link(session_slot, link_slot);
         Ok(first_id)
@@ -3946,8 +3946,8 @@ impl State {
         new_dst_layout: Layout,
         detach: DetachMode,
     ) {
-        self.window_layouts[src_window_slot.index() as usize] = Some(new_src_layout);
-        self.window_layouts[dst_window_slot.index() as usize] = Some(new_dst_layout);
+        self.set_window_layout(src_window_slot, new_src_layout);
+        self.set_window_layout(dst_window_slot, new_dst_layout);
         self.pane_record_mut(src_slot).window = dst_window_slot;
         self.pane_record_mut(dst_slot).window = src_window_slot;
         replace_slot_in_vec(
@@ -4225,7 +4225,7 @@ impl State {
         let dst_zoom_before = self.window_zoom_snapshot(dst_window_slot);
         let destroying_src = src_layout_after.is_none();
         if let Some(src_layout) = src_layout_after {
-            self.window_layouts[src_window_slot.index() as usize] = Some(src_layout);
+            self.set_window_layout(src_window_slot, src_layout);
             let src_rec = self.window_record_mut(src_window_slot);
             src_rec.z_order.retain(|&slot| slot != src_pane_slot);
             if src_rec.modal_pane == Some(src_pane_slot) {
@@ -4236,7 +4236,7 @@ impl State {
             self.record_zoom_transition(src_window_slot, src_zoom_before, false);
         }
         self.pane_record_mut(src_pane_slot).window = dst_window_slot;
-        self.window_layouts[dst_window_slot.index() as usize] = Some(new_dst_layout);
+        self.set_window_layout(dst_window_slot, new_dst_layout);
         let dst_rec = self.window_record_mut(dst_window_slot);
         dst_rec.z_order.push(src_pane_slot);
         dst_rec.pane_count += 1;
@@ -4328,7 +4328,7 @@ impl State {
             }
             let window_id = self.window_record(link.window).id;
             let name = self.push_window_name_bytes(link.window);
-            self.window_layouts[link.window.index() as usize] = None;
+            self.clear_window_layout(link.window);
             self.unregister_window_slot(window_id);
             let _removed = self.windows.remove(link.window.index());
             self.events.push(StateEvent::WindowClosed {

@@ -864,7 +864,7 @@ pub struct State {
     pub(crate) sessions: Pool<SessionRecord>,
     pub(crate) session_groups: Pool<SessionGroupRecord>,
     pub(crate) windows: Pool<WindowRecord>,
-    pub(crate) window_layouts: Box<[Option<Layout>]>,
+    pub(crate) window_layouts: Vec<Option<Box<Layout>>>,
     pub(crate) links: Pool<LinkRecord>,
     pub(crate) panes: Pool<PaneRecord>,
     pub(crate) clients: Pool<ClientRecord>,
@@ -888,8 +888,7 @@ pub struct State {
 }
 
 impl State {
-    /// Creates an empty [`State`] with fixed-capacity pools sized from
-    /// `limits`.
+    /// Creates an empty [`State`] with capacity limits from `limits`.
     ///
     /// Session groups use `limits.sessions` slots and clients always use
     /// [`CLIENTS_MAX`] slots.
@@ -905,13 +904,13 @@ impl State {
             sessions: Pool::with_capacity(limits.sessions),
             session_groups: Pool::with_capacity(limits.sessions),
             windows: Pool::with_capacity(limits.windows),
-            window_layouts: vec![None; limits.windows as usize].into_boxed_slice(),
+            window_layouts: Vec::new(),
             links: Pool::with_capacity(limits.links),
             panes: Pool::with_capacity(limits.panes),
             clients: Pool::with_capacity(CLIENTS_MAX),
-            session_order: Vec::with_capacity(limits.sessions as usize),
-            session_group_order: Vec::with_capacity(limits.sessions as usize),
-            client_order: Vec::with_capacity(CLIENTS_MAX as usize),
+            session_order: Vec::new(),
+            session_group_order: Vec::new(),
+            client_order: Vec::new(),
             marked: None,
             next_session_id: Some(0),
             next_window_id: Some(0),
@@ -922,8 +921,8 @@ impl State {
             last_committed_pane_id: None,
             next_active_point: 1,
             last_stamp: ActivityStamp::ZERO,
-            window_id_index: Vec::with_capacity(limits.windows as usize),
-            pane_id_index: Vec::with_capacity(limits.panes as usize),
+            window_id_index: Vec::new(),
+            pane_id_index: Vec::new(),
             group_sync_preserved_mark: false,
             events: StateEventBuffer::new(limits),
         })
@@ -3899,11 +3898,36 @@ impl State {
     }
 
     pub(crate) fn window_layout(&self, slot: WindowSlot) -> Option<&Layout> {
-        self.window_layouts[slot.index() as usize].as_ref()
+        self.window_layouts
+            .get(slot.index() as usize)
+            .and_then(Option::as_deref)
     }
 
     pub(crate) fn window_layout_mut(&mut self, slot: WindowSlot) -> Option<&mut Layout> {
-        self.window_layouts[slot.index() as usize].as_mut()
+        self.window_layouts
+            .get_mut(slot.index() as usize)
+            .and_then(Option::as_deref_mut)
+    }
+
+    pub(crate) fn set_window_layout(&mut self, slot: WindowSlot, layout: Layout) {
+        let index = slot.index() as usize;
+        if index >= self.window_layouts.len() {
+            self.window_layouts.resize_with(index + 1, || None);
+        }
+        self.window_layouts[index] = Some(Box::new(layout));
+    }
+
+    pub(crate) fn clear_window_layout(&mut self, slot: WindowSlot) {
+        if let Some(entry) = self.window_layouts.get_mut(slot.index() as usize) {
+            *entry = None;
+        }
+    }
+
+    pub(crate) fn take_window_layout(&mut self, slot: WindowSlot) -> Option<Layout> {
+        self.window_layouts
+            .get_mut(slot.index() as usize)
+            .and_then(Option::take)
+            .map(|boxed| *boxed)
     }
 
     pub(crate) fn link_record(&self, slot: LinkSlot) -> &LinkRecord {
@@ -5012,7 +5036,7 @@ impl State {
             })
             .expect("window capacity checked");
         let window_slot = WindowSlot::from_index(window_index);
-        self.window_layouts[window_slot.index() as usize] = Some(layout);
+        self.set_window_layout(window_slot, layout);
         self.pane_record_mut(pane_slot).window = window_slot;
         self.register_pane_slot(pane_id, pane_slot);
         self.register_window_slot(window_id, window_slot);
@@ -5342,7 +5366,7 @@ impl State {
             closed_panes.push(pane_id);
             cursor = next;
         }
-        self.window_layouts[window_slot.index() as usize] = None;
+        self.clear_window_layout(window_slot);
         self.unregister_window_slot(window_id);
         let _removed = self.windows.remove(window_slot.index());
         self.events.push(StateEvent::WindowClosed {

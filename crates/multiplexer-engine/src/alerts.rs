@@ -23,7 +23,6 @@ use crate::{
 pub const ALERT_PRESENTATIONS_MAX: usize = 1_024;
 const SILENCE_EXPIRE_STEPS_MAX: usize = 4_096;
 const SESSION_ALERTS_BYTES_MAX: usize = 1_023;
-const CLIENT_SCRATCH_INITIAL_CAPACITY: usize = 32;
 
 /// Bitset of alert conditions active on a window link or session.
 ///
@@ -314,12 +313,12 @@ pub struct AlertsState {
 }
 
 impl AlertsState {
-    pub(crate) fn new(limits: Limits) -> Self {
+    pub(crate) fn new(_limits: Limits) -> Self {
         Self {
-            pane_windows: Vec::with_capacity(limits.panes as usize),
-            windows: Vec::with_capacity(limits.windows as usize),
-            links: Vec::with_capacity(limits.links as usize),
-            scheduled: Vec::with_capacity(limits.windows as usize),
+            pane_windows: Vec::new(),
+            windows: Vec::new(),
+            links: Vec::new(),
+            scheduled: Vec::new(),
             client_messages: Vec::new(),
             presentations: Vec::new(),
             next_link_seq: 1,
@@ -327,9 +326,9 @@ impl AlertsState {
             activity_pass_ms: None,
             rows: AlertOptionRows::resolve(),
             hints: AlertOptionHints::default(),
-            scratch_alerted_sessions: Vec::with_capacity(limits.sessions as usize),
-            scratch_alert_events: Vec::with_capacity(limits.sessions as usize),
-            scratch_clients: Vec::with_capacity(CLIENT_SCRATCH_INITIAL_CAPACITY),
+            scratch_alerted_sessions: Vec::new(),
+            scratch_alert_events: Vec::new(),
+            scratch_clients: Vec::new(),
         }
     }
 

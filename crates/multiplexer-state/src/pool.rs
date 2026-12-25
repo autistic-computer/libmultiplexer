@@ -6,54 +6,54 @@ enum Slot<T> {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Pool<T> {
-    slots: Box<[Slot<T>]>,
+    slots: Vec<Slot<T>>,
     free_head: Option<u32>,
     live_count: u32,
+    max_capacity: u32,
 }
 
 impl<T> Pool<T> {
-    pub(crate) fn with_capacity(capacity: u32) -> Self {
-        let count = capacity as usize;
-        let mut slots = Vec::with_capacity(count);
-        for index in 0..capacity {
-            let next_free = if index + 1 < capacity {
-                Some(index + 1)
-            } else {
-                None
-            };
-            slots.push(Slot::Free { next_free });
-        }
-        let free_head = (capacity > 0).then_some(0);
+    pub(crate) const fn with_capacity(capacity: u32) -> Self {
         Self {
-            slots: slots.into_boxed_slice(),
-            free_head,
+            slots: Vec::new(),
+            free_head: None,
             live_count: 0,
+            max_capacity: capacity,
         }
     }
 
-    pub(crate) fn capacity(&self) -> u32 {
-        u32::try_from(self.slots.len()).expect("pool capacity fits in u32")
+    pub(crate) const fn capacity(&self) -> u32 {
+        self.max_capacity
     }
 
     pub(crate) const fn live_count(&self) -> u32 {
         self.live_count
     }
 
-    pub(crate) fn has_spare(&self, needed: u32) -> bool {
-        self.live_count
-            .checked_add(needed)
-            .is_some_and(|total| total <= self.capacity())
+    pub(crate) const fn has_spare(&self, needed: u32) -> bool {
+        match self.live_count.checked_add(needed) {
+            Some(total) => total <= self.max_capacity,
+            None => false,
+        }
     }
 
     pub(crate) fn insert(&mut self, value: T) -> Option<u32> {
-        let index = self.free_head?;
-        let slot = &mut self.slots[index as usize];
-        let next_free = match slot {
-            Slot::Free { next_free } => *next_free,
-            Slot::Live(_) => unreachable!("free list head must point to a free slot"),
-        };
-        *slot = Slot::Live(value);
-        self.free_head = next_free;
+        if let Some(index) = self.free_head {
+            let slot = &mut self.slots[index as usize];
+            let next_free = match slot {
+                Slot::Free { next_free } => *next_free,
+                Slot::Live(_) => unreachable!("free list head must point to a free slot"),
+            };
+            *slot = Slot::Live(value);
+            self.free_head = next_free;
+            self.live_count += 1;
+            return Some(index);
+        }
+        if self.slots.len() >= self.max_capacity as usize {
+            return None;
+        }
+        let index = u32::try_from(self.slots.len()).expect("pool index fits in u32");
+        self.slots.push(Slot::Live(value));
         self.live_count += 1;
         Some(index)
     }
@@ -102,6 +102,9 @@ impl<T> Pool<T> {
     }
 
     pub(crate) fn validate_freelist(&self) -> bool {
+        if self.slots.len() > self.max_capacity as usize {
+            return false;
+        }
         let mut seen = vec![false; self.slots.len()];
         let mut current = self.free_head;
         let mut free_count = 0_u32;
@@ -123,6 +126,7 @@ impl<T> Pool<T> {
             .filter(|slot| matches!(slot, Slot::Live(_)))
             .count();
         let expected_live = self.live_count as usize;
-        actual_live == expected_live && self.live_count + free_count == self.capacity()
+        let allocated = u32::try_from(self.slots.len()).expect("pool length fits in u32");
+        actual_live == expected_live && self.live_count + free_count == allocated
     }
 }

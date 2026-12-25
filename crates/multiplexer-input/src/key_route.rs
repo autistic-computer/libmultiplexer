@@ -411,7 +411,7 @@ fn lookup_one_table<'tables>(
 
     for lookup_key in [key0, KeyCode::ANY] {
         let current_name = resolve_slot_name(state, slot, default_table);
-        let binding = tables.binding(current_name, lookup_key);
+        let binding = tables.binding_for_routing(current_name, lookup_key);
 
         if is_prefix_timed_out(table_activity, current_name, now_ms, options) {
             let keep_for_repeat =

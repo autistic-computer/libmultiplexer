@@ -41,7 +41,7 @@ impl Engine {
         let stores = Stores::try_new(limits, startup)?;
         Ok(Self {
             stores,
-            queues: CommandQueues::new(limits.queue_depth as usize),
+            queues: CommandQueues::new(0),
             hook_stage: VecDeque::new(),
             deferred_callbacks: VecDeque::new(),
             background_jobs: Vec::new(),
