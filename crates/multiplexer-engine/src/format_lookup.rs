@@ -1572,12 +1572,10 @@ fn push_session_rows(
             scratch.sorted_sessions.reverse();
         }
     } else {
-        scratch
-            .sorted_sessions
-            .sort_unstable_by(|&(pa, a), &(pb, b)| {
-                let cmp = compare_sessions(stores.state, sort.order, a, b);
-                direct_order(cmp, sort.direction).then_with(|| pa.cmp(&pb))
-            });
+        crate::small_sort::sort_unstable_by(&mut scratch.sorted_sessions, |&(pa, a), &(pb, b)| {
+            let cmp = compare_sessions(stores.state, sort.order, a, b);
+            direct_order(cmp, sort.direction).then_with(|| pa.cmp(&pb))
+        });
     }
     let client_session = scope
         .client
@@ -1641,7 +1639,7 @@ fn push_window_rows(
             scratch.sorted_links.reverse();
         }
     } else {
-        scratch.sorted_links.sort_unstable_by(|&(pa, a), &(pb, b)| {
+        crate::small_sort::sort_unstable_by(&mut scratch.sorted_links, |&(pa, a), &(pb, b)| {
             let cmp = compare_links(stores.state, sort.order, a, b);
             direct_order(cmp, sort.direction).then_with(|| pa.cmp(&pb))
         });
@@ -1732,7 +1730,7 @@ fn push_pane_rows(
             scratch.sorted_panes.reverse();
         }
     } else {
-        scratch.sorted_panes.sort_unstable_by(|&(pa, a), &(pb, b)| {
+        crate::small_sort::sort_unstable_by(&mut scratch.sorted_panes, |&(pa, a), &(pb, b)| {
             let cmp = compare_panes(stores, wid, sort.order, pa, a, pb, b);
             direct_order(cmp, sort.direction).then_with(|| pa.cmp(&pb))
         });
@@ -1819,12 +1817,10 @@ fn push_client_rows(
             scratch.sorted_clients.reverse();
         }
     } else {
-        scratch
-            .sorted_clients
-            .sort_unstable_by(|&(pa, a), &(pb, b)| {
-                let cmp = compare_clients(stores.state, sort.order, a, b);
-                direct_order(cmp, sort.direction).then_with(|| pa.cmp(&pb))
-            });
+        crate::small_sort::sort_unstable_by(&mut scratch.sorted_clients, |&(pa, a), &(pb, b)| {
+            let cmp = compare_clients(stores.state, sort.order, a, b);
+            direct_order(cmp, sort.direction).then_with(|| pa.cmp(&pb))
+        });
     }
     for &(_, cid) in &scratch.sorted_clients {
         let row_scope = FormatScope::from_defaults(
@@ -1993,7 +1989,7 @@ fn push_caller_environment_rows(
     sink: &mut LoopRowSink<'_, FormatScope>,
 ) {
     let mut sorted: Vec<&(Vec<u8>, Vec<u8>)> = environment.iter().collect();
-    sorted.sort_by(|left, right| left.0.cmp(&right.0));
+    crate::small_sort::sort_stable_by(&mut sorted, |left, right| left.0.cmp(&right.0));
     for (name, value) in sorted {
         if !sink.push_row(row_scope, RowKind::Ordinary, 0) {
             return;

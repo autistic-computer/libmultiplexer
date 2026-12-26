@@ -2312,7 +2312,7 @@ fn sort_rows(rows: &mut [RowRef<'_>], order: SortOrder, direction: SortDirection
             }
         }
         SortOrder::Key | SortOrder::Modifier | SortOrder::Table | SortOrder::Other => {
-            rows.sort_by(|left, right| {
+            crate::small_sort::sort_stable_by(rows, |left, right| {
                 let cmp = compare_rows(order, *left, *right);
                 match direction {
                     SortDirection::Forward => cmp,

@@ -56,7 +56,7 @@ impl Engine {
         if guards.is_empty() {
             return;
         }
-        guards.sort_by(|a, b| {
+        crate::small_sort::sort_stable_by(guards, |a, b| {
             a.client
                 .cmp(&b.client)
                 .then_with(|| b.time.cmp(&a.time))

@@ -1048,7 +1048,7 @@ pub(crate) fn sort_clients(
         }
         return;
     }
-    clients.sort_by(|&a, &b| {
+    crate::small_sort::sort_stable_by(clients, |&a, &b| {
         let ord = cmp_clients(stores, a, b, order);
         if reversed { ord.reverse() } else { ord }
     });
@@ -1105,7 +1105,7 @@ pub(crate) fn sort_sessions(
         }
         return;
     }
-    sessions.sort_by(|&a, &b| {
+    crate::small_sort::sort_stable_by(sessions, |&a, &b| {
         let ord = cmp_sessions(stores, a, b, order);
         if reversed { ord.reverse() } else { ord }
     });
@@ -2322,14 +2322,14 @@ fn is_control_state_event(event: &StateEvent) -> bool {
 
 struct ControlReplay {
     recipients: Vec<(ClientId, Option<SessionId>)>,
-    client_names: BTreeMap<ClientId, Vec<u8>>,
+    client_names: BTreeMap<u32, Vec<u8>>,
     tracked_sessions: BTreeSet<SessionId>,
     session_links: BTreeMap<(SessionId, WindowId), u32>,
-    window_total_links: BTreeMap<WindowId, u32>,
+    window_total_links: BTreeMap<u32, u32>,
     window_names_at: BTreeMap<usize, Vec<u8>>,
     session_names_at: BTreeMap<usize, Vec<u8>>,
     window_zoomed: BTreeMap<WindowId, bool>,
-    session_current_index: BTreeMap<SessionId, u32>,
+    session_current_index: BTreeMap<u32, u32>,
     session_last_index: BTreeMap<SessionId, Option<u32>>,
 }
 
@@ -2380,7 +2380,7 @@ impl ControlReplay {
                             self.tracked_sessions.insert(old);
                         }
                     }
-                    self.client_names.entry(client).or_insert_with(|| {
+                    self.client_names.entry(client.raw()).or_insert_with(|| {
                         stores
                             .state
                             .client(client)
@@ -2399,7 +2399,7 @@ impl ControlReplay {
                 }
                 StateEvent::ClientDisconnected { client, name, .. } => {
                     self.client_names
-                        .insert(client, stores.state.event_bytes(name).to_vec());
+                        .insert(client.raw(), stores.state.event_bytes(name).to_vec());
                 }
                 _ => {}
             }
@@ -2416,7 +2416,7 @@ impl ControlReplay {
             }
             if let Some(snap) = stores.state.session(sid) {
                 self.session_current_index
-                    .insert(sid, snap.current_window_index);
+                    .insert(sid.raw(), snap.current_window_index);
                 let mut last_links = Vec::new();
                 stores
                     .state
@@ -2428,7 +2428,7 @@ impl ControlReplay {
         for event in events {
             if let StateEvent::WindowLayoutChanged { window } = *event {
                 self.window_total_links
-                    .entry(window)
+                    .entry(window.raw())
                     .or_insert_with(|| stores.state.window_link_count(window).unwrap_or(0));
                 self.window_zoomed
                     .entry(window)
@@ -2482,7 +2482,7 @@ impl ControlReplay {
                     old_last,
                     ..
                 } if self.tracked_sessions.contains(&session) => {
-                    self.session_current_index.insert(session, old_index);
+                    self.session_current_index.insert(session.raw(), old_index);
                     self.session_last_index.insert(session, old_last);
                 }
                 _ => {}
@@ -2498,7 +2498,7 @@ impl ControlReplay {
                 decrement_count(&mut self.session_links, (session, window));
             }
         }
-        if let Some(total) = self.window_total_links.get_mut(&window) {
+        if let Some(total) = self.window_total_links.get_mut(&window.raw()) {
             *total = if delta > 0 {
                 total.saturating_add(1)
             } else {
@@ -2515,16 +2515,16 @@ impl ControlReplay {
     }
 
     fn resolve_names(&mut self, stores: &Stores, events: &[StateEvent]) {
-        let mut win_names: BTreeMap<WindowId, Vec<u8>> = BTreeMap::new();
-        let mut sess_names: BTreeMap<SessionId, Vec<u8>> = BTreeMap::new();
+        let mut win_names: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+        let mut sess_names: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
         for (idx, event) in events.iter().enumerate().rev() {
             match *event {
                 StateEvent::WindowClosed { window, name } => {
-                    win_names.insert(window, stores.state.event_bytes(name).to_vec());
+                    win_names.insert(window.raw(), stores.state.event_bytes(name).to_vec());
                 }
                 StateEvent::WindowRenamed { window, old_name } => {
                     let cur = win_names
-                        .entry(window)
+                        .entry(window.raw())
                         .or_insert_with(|| {
                             stores
                                 .state
@@ -2534,14 +2534,14 @@ impl ControlReplay {
                         })
                         .clone();
                     self.window_names_at.insert(idx, cur);
-                    win_names.insert(window, stores.state.event_bytes(old_name).to_vec());
+                    win_names.insert(window.raw(), stores.state.event_bytes(old_name).to_vec());
                 }
                 StateEvent::SessionClosed { session, name } => {
-                    sess_names.insert(session, stores.state.event_bytes(name).to_vec());
+                    sess_names.insert(session.raw(), stores.state.event_bytes(name).to_vec());
                 }
                 StateEvent::SessionRenamed { session, old_name } => {
                     let cur = sess_names
-                        .entry(session)
+                        .entry(session.raw())
                         .or_insert_with(|| {
                             stores
                                 .state
@@ -2551,11 +2551,11 @@ impl ControlReplay {
                         })
                         .clone();
                     self.session_names_at.insert(idx, cur);
-                    sess_names.insert(session, stores.state.event_bytes(old_name).to_vec());
+                    sess_names.insert(session.raw(), stores.state.event_bytes(old_name).to_vec());
                 }
                 StateEvent::ClientSessionChanged { new_session, .. } => {
                     let cur = sess_names
-                        .entry(new_session)
+                        .entry(new_session.raw())
                         .or_insert_with(|| {
                             stores
                                 .state
@@ -2693,7 +2693,9 @@ fn dispatch_control_other_event(
             ..
         } => {
             if replay.tracked_sessions.contains(&session) {
-                replay.session_current_index.insert(session, new_index);
+                replay
+                    .session_current_index
+                    .insert(session.raw(), new_index);
                 if old_index != new_index {
                     replay.session_last_index.insert(session, Some(old_index));
                 }
@@ -2872,10 +2874,12 @@ fn emit_layout_change_note(
     replay: &ControlReplay,
     window: WindowId,
 ) {
-    if replay.window_total_links.get(&window).copied().unwrap_or(0) == 0 {
-        return;
-    }
-    if stores.state.window(window).is_none() {
+    let total_links = replay
+        .window_total_links
+        .get(&window.raw())
+        .copied()
+        .unwrap_or(0);
+    if total_links == 0 || stores.state.window(window).is_none() {
         return;
     }
     let zoomed = replay.window_zoomed.get(&window).copied().unwrap_or(false);
@@ -2899,7 +2903,7 @@ fn emit_layout_change_note(
                 &stores.alerts,
                 cs_sid,
                 link,
-                replay.session_current_index.get(&cs_sid).copied(),
+                replay.session_current_index.get(&cs_sid.raw()).copied(),
                 replay
                     .session_last_index
                     .get(&cs_sid)
@@ -2952,7 +2956,7 @@ fn emit_client_session_changed_note(
     };
     let subject_name = replay
         .client_names
-        .get(&subject)
+        .get(&subject.raw())
         .map(Vec::as_slice)
         .unwrap_or_default();
     for &(cid, c_session) in &replay.recipients {
@@ -3736,7 +3740,7 @@ pub(crate) fn pending_deferred_resize_room(stores: &Stores, extra: &[WindowId]) 
         .map(|&(wid, _, _)| wid)
         .chain(extra.iter().copied())
         .collect();
-    windows.sort_unstable();
+    crate::small_sort::sort_unstable(&mut windows);
     windows.dedup();
     windows.into_iter().fold(0u32, |total, wid| {
         total.saturating_add(window_resize_room(stores, wid))
@@ -4843,7 +4847,7 @@ fn recalculate_window_sizes_into(
     };
     let mut windows = Vec::new();
     stores.state.collect_windows(&mut windows);
-    windows.sort_unstable();
+    crate::small_sort::sort_unstable(&mut windows);
     for wid in windows {
         recalculate_window_size_into(stores, sink, wid, defaults, timing);
     }
@@ -4958,7 +4962,7 @@ fn apply_deferred_resizes_into(stores: &mut Stores, sink: &mut ControlSink<'_>) 
         return;
     }
     let mut pending = stores.client_store.pending_window_resizes.clone();
-    pending.sort_unstable_by_key(|&(wid, _, _)| wid);
+    crate::small_sort::sort_unstable_by_key(&mut pending, |&(wid, _, _)| wid);
     for (wid, sx, sy) in pending {
         if !window_displayed_in_attached_session(&stores.state, wid) {
             continue;

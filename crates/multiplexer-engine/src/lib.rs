@@ -296,6 +296,7 @@ mod io;
 mod mode_views;
 mod modes;
 mod names;
+mod small_sort;
 mod stores;
 mod table;
 mod upstream;

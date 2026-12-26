@@ -708,7 +708,9 @@ fn file_io_bytes(reason: &[u8], path: &[u8]) -> Vec<u8> {
 
 fn sort_buffer_rows(rows: &mut [BufferSortRow], order: SortOrder, reversed: bool) {
     if order != SortOrder::Order {
-        rows.sort_by(|left, right| compare_buffer_rows(order, left, right));
+        crate::small_sort::sort_stable_by(rows, |left, right| {
+            compare_buffer_rows(order, left, right)
+        });
     }
     if reversed {
         rows.reverse();

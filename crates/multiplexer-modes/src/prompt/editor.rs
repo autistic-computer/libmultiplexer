@@ -735,7 +735,7 @@ impl Prompt {
         if matched.is_empty() {
             return KeyOutcome::Unchanged;
         }
-        matched.sort();
+        crate::small_sort::sort_stable(&mut matched);
 
         let replacement = if matched.len() == 1 {
             let mut single = matched[0].clone();

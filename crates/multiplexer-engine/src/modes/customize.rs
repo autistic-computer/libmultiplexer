@@ -284,7 +284,7 @@ fn scope_flags_for_customize(scope: CustomizeScope, unset: bool) -> Vec<CommandF
     if unset {
         push(&mut flags, b'u');
     }
-    flags.sort_by_key(|f| f.flag);
+    crate::small_sort::sort_stable_by_key(&mut flags, |f| f.flag);
     flags
 }
 

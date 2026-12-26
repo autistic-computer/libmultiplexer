@@ -349,7 +349,7 @@ impl AlertsState {
                 .filter(|link| link.session == session)
                 .map(|link| (link.index, link.flags)),
         );
-        out.sort_by_key(|&(index, _)| index);
+        crate::small_sort::sort_stable_by_key(out, |&(index, _)| index);
         out.dedup_by_key(|&mut (index, _)| index);
     }
 
@@ -382,7 +382,7 @@ impl AlertsState {
             .filter(|link| link.session == session && !link.flags.is_empty())
             .map(|link| (link.index, link.flags))
             .collect();
-        links.sort_unstable_by_key(|&(index, _)| index);
+        crate::small_sort::sort_unstable_by_key(&mut links, |&(index, _)| index);
         let mut seen = AlertFlags::NONE;
         for (_, flags) in links {
             if !seen.contains(AlertFlags::ACTIVITY) && flags.contains(AlertFlags::ACTIVITY) {
@@ -418,7 +418,7 @@ impl AlertsState {
             .filter(|link| link.session == session && !link.flags.is_empty())
             .map(|link| (link.index, link.flags))
             .collect();
-        links.sort_unstable_by_key(|&(index, _)| index);
+        crate::small_sort::sort_unstable_by_key(&mut links, |&(index, _)| index);
         let mut buf = Vec::new();
         for (pos, (index, flags)) in links.into_iter().enumerate() {
             if buf.len() >= SESSION_ALERTS_BYTES_MAX {
@@ -497,7 +497,7 @@ impl AlertsState {
             .filter(|link| link.session == session && !link.flags.is_empty())
             .map(|link| link.index)
             .collect();
-        indices.sort_unstable();
+        crate::small_sort::sort_unstable(&mut indices);
         if previous {
             indices.reverse();
         }

@@ -763,7 +763,7 @@ pub fn build_window_view_z_ordered(
             .prepared
             .push(prepare_pane(params, scene_pane, orig_index));
     }
-    buffer.prepared.sort_unstable_by(|a, b| {
+    crate::small_sort::sort_unstable_by(&mut buffer.prepared, |a, b| {
         b.z_order
             .cmp(&a.z_order)
             .then_with(|| b.orig_index.cmp(&a.orig_index))
@@ -881,7 +881,7 @@ pub fn build_scene_window_view(
             .prepared
             .push(prepare_pane(params, *pane, orig_index));
     }
-    buffer.prepared.sort_unstable_by(|a, b| {
+    crate::small_sort::sort_unstable_by(&mut buffer.prepared, |a, b| {
         b.z_order
             .cmp(&a.z_order)
             .then_with(|| b.orig_index.cmp(&a.orig_index))

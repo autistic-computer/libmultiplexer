@@ -3339,7 +3339,7 @@ fn renumber_session_or_group_if_enabled(
     let mut members = Vec::new();
     ctx.state()
         .collect_session_group_members(&group_name, &mut members);
-    members.sort_unstable();
+    crate::small_sort::sort_unstable(&mut members);
     let Some(chosen) = members
         .iter()
         .copied()

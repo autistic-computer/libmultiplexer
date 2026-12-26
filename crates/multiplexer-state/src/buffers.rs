@@ -1179,7 +1179,9 @@ impl Store {
                 return Err(CommandError::InvalidSortOrder);
             };
             if sort_order != SortOrder::Order {
-                indices.sort_by(|&a, &b| self.compare_indices(sort_order, a, b));
+                crate::small_sort::sort_stable_by(&mut indices, |&a, &b| {
+                    self.compare_indices(sort_order, a, b)
+                });
             }
             if request.direction == SortDirection::Reverse {
                 indices.reverse();

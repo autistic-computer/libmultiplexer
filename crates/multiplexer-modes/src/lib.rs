@@ -122,4 +122,5 @@ const _: () = assert!(size_of::<usize>() >= size_of::<u32>());
 
 pub mod copy;
 pub mod prompt;
+mod small_sort;
 pub mod tree;

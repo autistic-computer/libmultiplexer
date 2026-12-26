@@ -187,6 +187,7 @@ mod focus;
 mod json;
 mod ops;
 mod preset;
+mod small_sort;
 mod tree;
 mod v1;
 mod v2;
@@ -967,7 +968,7 @@ impl Layout {
             return Err(LayoutError::InvalidLayout);
         }
         let mut sorted_tree = tree_panes.clone();
-        sorted_tree.sort_unstable();
+        crate::small_sort::sort_unstable(&mut sorted_tree);
         if sorted_tree.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(LayoutError::DuplicatePane);
         }
@@ -1207,7 +1208,7 @@ impl Layout {
     pub fn panes(&self) -> Vec<PaneEntry> {
         if self.zoom.is_none() && !self.tree.has_floating {
             let mut tree_rects = self.tree.panes_in_tree_order();
-            tree_rects.sort_unstable_by_key(|&(id, _)| id);
+            crate::small_sort::sort_unstable_by_key(&mut tree_rects, |&(id, _)| id);
             let mut out = Vec::with_capacity(self.pane_order.len());
             for &pane in &self.pane_order {
                 if let Ok(idx) = tree_rects.binary_search_by_key(&pane, |&(id, _)| id) {
@@ -1319,7 +1320,7 @@ impl Layout {
             return Err(LayoutError::InvalidLayout);
         }
         let mut sorted_order = self.pane_order.clone();
-        sorted_order.sort_unstable();
+        crate::small_sort::sort_unstable(&mut sorted_order);
         if sorted_order.binary_search(&active).is_err() {
             return Err(LayoutError::PaneNotFound);
         }
@@ -3839,19 +3840,19 @@ impl Layout {
             return Err(LayoutInvariantError::PaneCountMismatch);
         }
         let mut sorted_tree = tree_panes;
-        sorted_tree.sort_unstable();
+        crate::small_sort::sort_unstable(&mut sorted_tree);
         for pair in sorted_tree.windows(2) {
             if pair[0] == pair[1] {
                 return Err(LayoutInvariantError::DuplicatePane { pane: pair[0] });
             }
         }
         let mut sorted_order = self.pane_order.clone();
-        sorted_order.sort_unstable();
+        crate::small_sort::sort_unstable(&mut sorted_order);
         if sorted_tree != sorted_order {
             return Err(LayoutInvariantError::PaneCountMismatch);
         }
         let mut sorted_meta: Vec<PaneKey> = self.meta.iter().map(|entry| entry.pane).collect();
-        sorted_meta.sort_unstable();
+        crate::small_sort::sort_unstable(&mut sorted_meta);
         if sorted_tree != sorted_meta {
             return Err(LayoutInvariantError::PaneCountMismatch);
         }
@@ -3897,7 +3898,7 @@ impl Layout {
             return Err(LayoutInvariantError::ZOrderMismatch);
         }
         let mut sorted_z = self.z_order.clone();
-        sorted_z.sort_unstable();
+        crate::small_sort::sort_unstable(&mut sorted_z);
         if sorted_z != sorted_tree {
             return Err(LayoutInvariantError::ZOrderMismatch);
         }

@@ -190,6 +190,7 @@ pub mod keys;
 mod limits;
 mod pane_ops;
 mod pool;
+mod small_sort;
 mod snapshot;
 mod state;
 

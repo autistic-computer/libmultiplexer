@@ -41,35 +41,13 @@ const TRACE_SPACES: &[u8; 10] = b"          ";
 const _: () = assert!(TRACE_LINES_MAX > 0);
 const _: () = assert!(TRACE_BYTES_MAX > 0);
 
-trait TraceSink {
-    const ENABLED: bool;
-    fn push_line(&mut self, loop_depth: u32, parts: &[&[u8]]) -> Result<(), ExpandError>;
-    fn suppress(&mut self);
-}
-
-struct NoTrace;
-
-impl TraceSink for NoTrace {
-    const ENABLED: bool = false;
-
-    #[inline]
-    fn push_line(&mut self, _loop_depth: u32, _parts: &[&[u8]]) -> Result<(), ExpandError> {
-        Ok(())
-    }
-
-    #[inline]
-    fn suppress(&mut self) {}
-}
-
 struct VecTrace<'a> {
     lines: &'a mut Vec<Vec<u8>>,
     total_bytes: u32,
     suppressed: bool,
 }
 
-impl TraceSink for VecTrace<'_> {
-    const ENABLED: bool = true;
-
+impl VecTrace<'_> {
     fn suppress(&mut self) {
         self.suppressed = true;
     }
@@ -111,6 +89,31 @@ impl TraceSink for VecTrace<'_> {
         self.lines.push(line);
         self.total_bytes = next_total;
         Ok(())
+    }
+}
+
+struct TraceSlot<'a>(Option<VecTrace<'a>>);
+
+impl TraceSlot<'_> {
+    #[inline]
+    fn enabled(&self) -> bool {
+        self.0.is_some()
+    }
+
+    #[inline]
+    fn push_line(&mut self, loop_depth: u32, parts: &[&[u8]]) -> Result<(), ExpandError> {
+        if let Some(trace) = &mut self.0 {
+            trace.push_line(loop_depth, parts)
+        } else {
+            Ok(())
+        }
+    }
+
+    #[inline]
+    fn suppress(&mut self) {
+        if let Some(trace) = &mut self.0 {
+            trace.suppress();
+        }
     }
 }
 
@@ -508,10 +511,10 @@ fn map_compile_error(err: CompileError) -> ExpandError {
     }
 }
 
-fn record_needed_fact<T: TraceSink>(
+fn record_needed_fact(
     needed: &mut Vec<NeededFact>,
     fact: NeededFact,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> bool {
     trace.suppress();
     if needed.contains(&fact) {
@@ -593,12 +596,12 @@ fn environment_scope(flags: &[u8]) -> Option<EnvironmentScope> {
     }
 }
 
-fn collect_settings<S, T: TraceSink>(
+fn collect_settings<S>(
     mods_start: u32,
     mods_len: u32,
     loop_depth: u32,
     scratch: &mut Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Settings, ExpandError> {
     let mut set = Settings {
         mods_start,
@@ -609,7 +612,7 @@ fn collect_settings<S, T: TraceSink>(
     let end = start + (mods_len as usize);
     for idx in start..end {
         let modifier = scratch.mod_evals[idx];
-        if T::ENABLED {
+        if trace.enabled() {
             let mod_idx = u32::try_from(idx - start).map_err(|_| ExpandError::BufferOverflow)?;
             let mut mod_num = [0u8; 12];
             let mod_num_slice = format_u32_stack(mod_idx, &mut mod_num);
@@ -1055,7 +1058,7 @@ fn apply_value_transforms(
     apply_quote_transforms(set, span, work_bytes, temp_bytes)
 }
 
-fn lookup_value<L: Lookup, T: TraceSink>(
+fn lookup_value<L: Lookup>(
     lookup: &L,
     scope: L::Scope,
     locals_start: u32,
@@ -1064,7 +1067,7 @@ fn lookup_value<L: Lookup, T: TraceSink>(
     name: &[u8],
     scratch: &mut Scratch<L::Scope>,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<ByteSpan>, ExpandError> {
     let is_time = set.switches.has(SwitchSet::TIME);
     let mode = if is_time {
@@ -1254,8 +1257,8 @@ fn glob_match<L: Lookup>(
     }
 }
 
-fn trace_loop_limit<T: TraceSink>(depth: u32, trace: &mut T) -> Result<(), ExpandError> {
-    if T::ENABLED {
+fn trace_loop_limit(depth: u32, trace: &mut TraceSlot<'_>) -> Result<(), ExpandError> {
+    if trace.enabled() {
         let mut num = [0u8; 12];
         trace.push_line(
             depth,
@@ -1269,8 +1272,8 @@ fn trace_loop_limit<T: TraceSink>(depth: u32, trace: &mut T) -> Result<(), Expan
     Ok(())
 }
 
-fn trace_step_limit<T: TraceSink>(depth: u32, limit: u32, trace: &mut T) {
-    if T::ENABLED {
+fn trace_step_limit(depth: u32, limit: u32, trace: &mut TraceSlot<'_>) {
+    if trace.enabled() {
         let mut num = [0u8; 12];
         let _ = trace
             .push_line(
@@ -1285,16 +1288,16 @@ fn trace_step_limit<T: TraceSink>(depth: u32, limit: u32, trace: &mut T) {
     }
 }
 
-fn compile_and_enter_work<S, T: TraceSink>(
+fn compile_and_enter_work<S>(
     template: &Template,
     ctx: Context<S>,
     work_mark: usize,
     dyn_mark: DynMark,
     scratch: &mut Scratch<S>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
-    let emit_trace = if T::ENABLED {
+    let emit_trace = if trace.enabled() {
         EmitTraceOps::Yes
     } else {
         EmitTraceOps::No
@@ -1322,14 +1325,14 @@ fn compile_and_enter_work<S, T: TraceSink>(
     )
 }
 
-fn enter_sub<L: Lookup, T: TraceSink>(
+fn enter_sub<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
     sub_id: SubId,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     step_budget(steps)?;
     let sub = prog(ctx.src, template, scratch).subs[sub_id.0 as usize];
@@ -1341,7 +1344,7 @@ fn enter_sub<L: Lookup, T: TraceSink>(
         return Ok(Some(EvalOutcome::Value(ByteSpan::EMPTY)));
     }
     let loop_depth = ctx.depth + 1;
-    if T::ENABLED {
+    if trace.enabled() {
         trace.push_line(
             loop_depth,
             &[
@@ -1367,13 +1370,13 @@ fn enter_sub<L: Lookup, T: TraceSink>(
             }
         };
         if passed == TimePass::TooLong {
-            if T::ENABLED {
+            if trace.enabled() {
                 trace.push_line(loop_depth, &[b"format is too long"])?;
             }
             return Ok(Some(EvalOutcome::Value(ByteSpan::EMPTY)));
         }
         if passed == TimePass::Expanded {
-            if T::ENABLED {
+            if trace.enabled() {
                 let expanded = &scratch.work_bytes[work_mark..];
                 let raw = raw_bytes(ctx.src, template, scratch, sub.raw);
                 if expanded != raw {
@@ -1389,7 +1392,7 @@ fn enter_sub<L: Lookup, T: TraceSink>(
     enter_compiled_sub(template, ctx, sub_id, None, scratch, trace)
 }
 
-fn enter_dynamic_time<L: Lookup, T: TraceSink>(
+fn enter_dynamic_time<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -1398,7 +1401,7 @@ fn enter_dynamic_time<L: Lookup, T: TraceSink>(
     dyn_mark: DynMark,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let temp_start = scratch.work_bytes.len();
     let mut tmp_in = std::mem::take(&mut scratch.dyn_program.bytes);
@@ -1411,12 +1414,12 @@ fn enter_dynamic_time<L: Lookup, T: TraceSink>(
     if passed == TimePass::TooLong {
         scratch.work_bytes.truncate(temp_start);
         scratch.dyn_program.truncate(dyn_mark);
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(ctx.depth + 1, &[b"format is too long"])?;
         }
         return Ok(Some(EvalOutcome::Value(ByteSpan::EMPTY)));
     }
-    if T::ENABLED {
+    if trace.enabled() {
         let expanded = &scratch.work_bytes[temp_start..];
         if expanded != &scratch.work_bytes[in_start..in_start + clean_len] {
             trace.push_line(ctx.depth + 1, &[b"after time expanded: ", expanded])?;
@@ -1425,14 +1428,14 @@ fn enter_dynamic_time<L: Lookup, T: TraceSink>(
     compile_and_enter_work(template, ctx, temp_start, dyn_mark, scratch, steps, trace)
 }
 
-fn enter_dynamic<L: Lookup, T: TraceSink>(
+fn enter_dynamic<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
     input_span: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     step_budget(steps)?;
     let in_start = input_span.start as usize;
@@ -1445,7 +1448,7 @@ fn enter_dynamic<L: Lookup, T: TraceSink>(
         trace_loop_limit(ctx.depth, trace)?;
         return Ok(Some(EvalOutcome::Value(ByteSpan::EMPTY)));
     }
-    if T::ENABLED {
+    if trace.enabled() {
         trace.push_line(
             ctx.depth + 1,
             &[
@@ -1460,7 +1463,7 @@ fn enter_dynamic<L: Lookup, T: TraceSink>(
             lookup, template, ctx, in_start, clean_len, dyn_mark, scratch, steps, trace,
         );
     }
-    let emit_trace = if T::ENABLED {
+    let emit_trace = if trace.enabled() {
         EmitTraceOps::Yes
     } else {
         EmitTraceOps::No
@@ -1487,13 +1490,13 @@ fn enter_dynamic<L: Lookup, T: TraceSink>(
     )
 }
 
-fn enter_compiled_sub<S, T: TraceSink>(
+fn enter_compiled_sub<S>(
     template: &Template,
     ctx: Context<S>,
     sub_id: SubId,
     dyn_mark: Option<DynMark>,
     scratch: &mut Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let sub = prog(ctx.src, template, scratch).subs[sub_id.0 as usize];
     if sub.is_pure_literal {
@@ -1527,7 +1530,7 @@ fn enter_compiled_sub<S, T: TraceSink>(
         if let Some(mark) = dyn_mark {
             scratch.dyn_program.truncate(mark);
         }
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(
                 ctx.depth + 1,
                 &[b"result is: ", span.slice(&scratch.work_bytes)],
@@ -1547,7 +1550,7 @@ fn enter_compiled_sub<S, T: TraceSink>(
     Ok(None)
 }
 
-fn start_replacement<L: Lookup, T: TraceSink>(
+fn start_replacement<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -1555,7 +1558,7 @@ fn start_replacement<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     step_budget(steps)?;
     let repl = prog(ctx.src, template, scratch).replacements[repl_id as usize];
@@ -1624,7 +1627,7 @@ fn start_replacement<L: Lookup, T: TraceSink>(
     )
 }
 
-fn advance_mod_args<L: Lookup, T: TraceSink>(
+fn advance_mod_args<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -1639,7 +1642,7 @@ fn advance_mod_args<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     loop {
         if in_mod {
@@ -1765,14 +1768,14 @@ fn eval_literal_body<S>(
     }
 }
 
-fn eval_direct_base<L: Lookup, T: TraceSink>(
+fn eval_direct_base<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
     repl: crate::compile::Replacement,
     settings: Settings,
     scratch: &mut Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<ByteSpan>, ExpandError> {
     let sw = settings.switches;
     if sw.has(SwitchSet::CAPABILITY) || sw.has(SwitchSet::FEATURE) || sw.has(SwitchSet::CLIENT_ENV)
@@ -1783,7 +1786,7 @@ fn eval_direct_base<L: Lookup, T: TraceSink>(
         let bs = repl.body_raw.start as usize;
         let be = bs + (repl.body_raw.len as usize);
         let span = eval_animate(lookup, template, ctx, settings.cycle_step, bs, be, scratch)?;
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(
                 ctx.depth + 1,
                 &[
@@ -1797,7 +1800,7 @@ fn eval_direct_base<L: Lookup, T: TraceSink>(
         return Ok(Some(span));
     }
     if sw.has(SwitchSet::LITERAL) {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(
                 ctx.depth + 1,
                 &[
@@ -1812,7 +1815,7 @@ fn eval_direct_base<L: Lookup, T: TraceSink>(
     Ok(None)
 }
 
-fn start_replacement_base<L: Lookup, T: TraceSink>(
+fn start_replacement_base<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -1822,7 +1825,7 @@ fn start_replacement_base<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let repl = prog(ctx.src, template, scratch).replacements[repl_id as usize];
     if let Some(span) = eval_direct_base(lookup, template, ctx, repl, settings, scratch, trace)? {
@@ -2038,25 +2041,25 @@ enum LoopStart {
     Stop,
 }
 
-fn check_loop_start<L: Lookup, T: TraceSink>(
+fn check_loop_start<L: Lookup>(
     lookup: &L,
     scope: L::Scope,
     settings: Settings,
     loop_depth: u32,
     scratch: &Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<LoopStart, ExpandError> {
     let Some(kind) = resolve_loop_kind(settings, &scratch.work_bytes) else {
         return Ok(LoopStart::Empty);
     };
     if kind == LoopKind::Windows && !lookup.has_object(scope, ObjectKind::Session) {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(loop_depth, &[b"window loop but no session"])?;
         }
         return Ok(LoopStart::Stop);
     }
     if kind == LoopKind::Panes && !lookup.has_object(scope, ObjectKind::Window) {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(loop_depth, &[b"pane loop but no window"])?;
         }
         return Ok(LoopStart::Stop);
@@ -2130,7 +2133,7 @@ fn check_loop_shadow<S: Copy + Eq>(
     false
 }
 
-fn start_loop_base<L: Lookup, T: TraceSink>(
+fn start_loop_base<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -2140,7 +2143,7 @@ fn start_loop_base<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let kind = match check_loop_start(lookup, ctx.scope, settings, ctx.depth + 1, scratch, trace)? {
         LoopStart::Empty => {
@@ -2394,14 +2397,14 @@ fn finish_loop_rows<S>(
     finish_span(out_start, &scratch.work_bytes)
 }
 
-fn push_trace_lookup_line<L: Lookup, T: TraceSink>(
+fn push_trace_lookup_line<L: Lookup>(
     lookup: &L,
     scope: L::Scope,
     name: &[u8],
     loop_depth: u32,
     prefix: &[&[u8]],
     scratch: &mut Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
     scratch.lookup_bytes.clear();
     let mut overflow = false;
@@ -2437,13 +2440,13 @@ fn push_trace_lookup_line<L: Lookup, T: TraceSink>(
     }
 }
 
-fn trace_loop_row<L: Lookup, T: TraceSink>(
+fn trace_loop_row<L: Lookup>(
     lookup: &L,
     kind: LoopKind,
     row: crate::types::LoopRow<L::Scope>,
     loop_depth: u32,
     scratch: &mut Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
     match kind {
         LoopKind::Sessions => push_trace_lookup_line(
@@ -2506,12 +2509,12 @@ fn trace_loop_row<L: Lookup, T: TraceSink>(
     }
 }
 
-fn trace_option_row<S, T: TraceSink>(
+fn trace_option_row<S>(
     entries_start: u32,
     entries_len: u32,
     loop_depth: u32,
     scratch: &Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
     let e_start = entries_start as usize;
     let e_end = e_start + (entries_len as usize);
@@ -2539,12 +2542,12 @@ fn trace_option_row<S, T: TraceSink>(
     }
 }
 
-fn trace_environment_row<S, T: TraceSink>(
+fn trace_environment_row<S>(
     entries_start: u32,
     entries_len: u32,
     loop_depth: u32,
     scratch: &Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
     let e_start = entries_start as usize;
     let e_end = e_start + (entries_len as usize);
@@ -2582,7 +2585,7 @@ fn prepare_loop_row_locals<L: Lookup>(
     clippy::too_many_arguments,
     reason = "advances one loop frame with saved marks and trace sink"
 )]
-fn step_loop_row<L: Lookup, T: TraceSink>(
+fn step_loop_row<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -2602,7 +2605,7 @@ fn step_loop_row<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     if row_idx >= rows_len {
         let base_span = finish_loop_rows(
@@ -2632,7 +2635,7 @@ fn step_loop_row<L: Lookup, T: TraceSink>(
         fixes.record(Fix::ReentrantLoopStaticArray);
     }
     let row = scratch.loop_rows[(rows_start + row_idx) as usize];
-    if T::ENABLED {
+    if trace.enabled() {
         trace_loop_row(lookup, kind, row, ctx.depth + 1, scratch, trace)?;
     }
     let (row_locals_mark, row_local_bytes_mark, new_locals_len) =
@@ -2685,7 +2688,7 @@ fn format_u32_stack(mut value: u32, buf: &mut [u8; 12]) -> &[u8] {
     &buf[pos..]
 }
 
-fn lookup_raw_name<L: Lookup, T: TraceSink>(
+fn lookup_raw_name<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -2693,7 +2696,7 @@ fn lookup_raw_name<L: Lookup, T: TraceSink>(
     raw: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<ByteSpan>, ExpandError> {
     let start = raw.start as usize;
     let end = start + (raw.len as usize);
@@ -2733,7 +2736,7 @@ enum SwitchBase {
     Next,
 }
 
-fn start_name_exists_base<L: Lookup, T: TraceSink>(
+fn start_name_exists_base<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -2742,7 +2745,7 @@ fn start_name_exists_base<L: Lookup, T: TraceSink>(
     settings: Settings,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let kind = if settings.switches.has(SwitchSet::WINDOW_NAME) {
         ObjectKind::Window
@@ -2750,7 +2753,7 @@ fn start_name_exists_base<L: Lookup, T: TraceSink>(
         ObjectKind::Session
     };
     if kind == ObjectKind::Window && !lookup.has_object(ctx.scope, ObjectKind::Session) {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(ctx.depth + 1, &[b"window name but no session"])?;
         }
         return Ok(Some(finish_replace_stop(
@@ -2774,7 +2777,7 @@ fn start_name_exists_base<L: Lookup, T: TraceSink>(
     enter_sub(lookup, template, next_ctx, sub_id, scratch, steps, trace)
 }
 
-fn start_switch_base<L: Lookup, T: TraceSink>(
+fn start_switch_base<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -2783,7 +2786,7 @@ fn start_switch_base<L: Lookup, T: TraceSink>(
     settings: Settings,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<SwitchBase, ExpandError> {
     let sw = settings.switches;
     if sw.has(SwitchSet::WINDOW_NAME) || sw.has(SwitchSet::SESSION_NAME) {
@@ -2827,7 +2830,7 @@ fn start_switch_base<L: Lookup, T: TraceSink>(
             return Err(ExpandError::BufferOverflow);
         };
         let Some((left_sub, right_sub)) = pair else {
-            if T::ENABLED {
+            if trace.enabled() {
                 trace.push_line(
                     ctx.depth + 1,
                     &[
@@ -2854,7 +2857,7 @@ fn start_switch_base<L: Lookup, T: TraceSink>(
     Ok(SwitchBase::Next)
 }
 
-fn start_bool_or_compare<L: Lookup, T: TraceSink>(
+fn start_bool_or_compare<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -2863,7 +2866,7 @@ fn start_bool_or_compare<L: Lookup, T: TraceSink>(
     settings: Settings,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<SwitchBase, ExpandError> {
     let next_ctx = Context {
         depth: ctx.depth + 1,
@@ -2900,7 +2903,7 @@ fn start_bool_or_compare<L: Lookup, T: TraceSink>(
             return Err(ExpandError::BufferOverflow);
         };
         let Some((left_sub, right_sub)) = pair else {
-            if T::ENABLED {
+            if trace.enabled() {
                 trace.push_line(
                     ctx.depth + 1,
                     &[
@@ -2929,7 +2932,7 @@ fn start_bool_or_compare<L: Lookup, T: TraceSink>(
     Ok(SwitchBase::Next)
 }
 
-fn finish_raw_lookup<L: Lookup, T: TraceSink>(
+fn finish_raw_lookup<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -2939,12 +2942,12 @@ fn finish_raw_lookup<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let found = lookup_raw_name(
         lookup, template, ctx, settings, body_raw, scratch, fixes, trace,
     )?;
-    if T::ENABLED && !scratch.facts_full {
+    if trace.enabled() && !scratch.facts_full {
         let name = raw_bytes(ctx.src, template, scratch, body_raw);
         if let Some(val_span) = found {
             trace.push_line(
@@ -2966,7 +2969,7 @@ fn finish_raw_lookup<L: Lookup, T: TraceSink>(
     )
 }
 
-fn start_ordinary_base<L: Lookup, T: TraceSink>(
+fn start_ordinary_base<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -2976,7 +2979,7 @@ fn start_ordinary_base<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     if let SwitchBase::Handled(handled) = start_switch_base(
         lookup, template, ctx, repl, marks, settings, scratch, steps, trace,
@@ -3009,7 +3012,7 @@ fn start_ordinary_base<L: Lookup, T: TraceSink>(
         );
     }
     if let BodyPlan::Single(sub_id) = repl.plan {
-        if T::ENABLED {
+        if trace.enabled() {
             let body = raw_bytes(ctx.src, template, scratch, repl.body_raw);
             trace.push_line(ctx.depth + 1, &[b"expanding inner format '", body, b"'"])?;
         }
@@ -3086,13 +3089,13 @@ fn parse_arithmetic_spec<S>(
     Ok((op, floating, precision))
 }
 
-fn trace_arith_spec_err<T: TraceSink>(
+fn trace_arith_spec_err(
     err: ArithSpecErr,
     loop_depth: u32,
     work_bytes: &[u8],
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
-    if !T::ENABLED {
+    if !trace.enabled() {
         return Ok(());
     }
     match err {
@@ -3111,7 +3114,7 @@ fn trace_arith_spec_err<T: TraceSink>(
     }
 }
 
-fn start_arithmetic<L: Lookup, T: TraceSink>(
+fn start_arithmetic<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -3121,7 +3124,7 @@ fn start_arithmetic<L: Lookup, T: TraceSink>(
     expr_mod: EvalModifier,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let (op, floating, precision) = match parse_arithmetic_spec(expr_mod, scratch) {
         Ok(spec) => spec,
@@ -3141,7 +3144,7 @@ fn start_arithmetic<L: Lookup, T: TraceSink>(
         }
     };
     let BodyPlan::Pair(Some((left_sub, right_sub))) = plan else {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(ctx.depth + 1, &[b"expression syntax error"])?;
         }
         return start_postprocess(
@@ -3181,16 +3184,16 @@ fn start_arithmetic<L: Lookup, T: TraceSink>(
     )
 }
 
-fn trace_cond_found<S, T: TraceSink>(
+fn trace_cond_found<S>(
     template: &Template,
     ctx: &Context<S>,
     cond_raw: ByteSpan,
     val_span: ByteSpan,
     is_true: bool,
     scratch: &Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
-    if !T::ENABLED {
+    if !trace.enabled() {
         return Ok(());
     }
     let cond = raw_bytes(ctx.src, template, scratch, cond_raw);
@@ -3211,7 +3214,7 @@ fn trace_cond_found<S, T: TraceSink>(
     trace.push_line(ctx.depth + 1, &[b"condition '", cond, status])
 }
 
-fn finish_cond_unmatched<L: Lookup, T: TraceSink>(
+fn finish_cond_unmatched<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -3221,9 +3224,9 @@ fn finish_cond_unmatched<L: Lookup, T: TraceSink>(
     cond_all: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
-    if T::ENABLED {
+    if trace.enabled() {
         let suffix = if fallback_sub.is_some() {
             b"'; using last arg".as_slice()
         } else {
@@ -3268,7 +3271,7 @@ enum CondStep {
     Done(Option<EvalOutcome>),
 }
 
-fn step_conditional_pair<L: Lookup, T: TraceSink>(
+fn step_conditional_pair<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -3279,7 +3282,7 @@ fn step_conditional_pair<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<CondStep, ExpandError> {
     let next_ctx = Context {
         depth: ctx.depth + 1,
@@ -3287,7 +3290,7 @@ fn step_conditional_pair<L: Lookup, T: TraceSink>(
     };
     let cond_sub_id = prog(ctx.src, template, scratch).sub_lists[part_idx as usize];
     let cond_raw = prog(ctx.src, template, scratch).subs[cond_sub_id.0 as usize].raw;
-    if T::ENABLED {
+    if trace.enabled() {
         let cond = raw_bytes(ctx.src, template, scratch, cond_raw);
         trace.push_line(ctx.depth + 1, &[b"condition is: ", cond])?;
     }
@@ -3334,7 +3337,7 @@ fn step_conditional_pair<L: Lookup, T: TraceSink>(
     .map(CondStep::Done)
 }
 
-fn step_conditional<L: Lookup, T: TraceSink>(
+fn step_conditional<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -3345,7 +3348,7 @@ fn step_conditional<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let cond_all = ByteSpan {
         start: marks.body_raw.start + 1,
@@ -3396,7 +3399,7 @@ fn find_next_substitution<S>(
     None
 }
 
-fn start_postprocess<L: Lookup, T: TraceSink>(
+fn start_postprocess<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -3405,7 +3408,7 @@ fn start_postprocess<L: Lookup, T: TraceSink>(
     base: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let sw = settings.switches;
     if sw.has(SwitchSet::EXPAND) || sw.has(SwitchSet::EXPAND_TIME) {
@@ -3451,7 +3454,7 @@ fn start_postprocess<L: Lookup, T: TraceSink>(
     )
 }
 
-fn start_post_substitutions<L: Lookup, T: TraceSink>(
+fn start_post_substitutions<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -3461,7 +3464,7 @@ fn start_post_substitutions<L: Lookup, T: TraceSink>(
     value: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     if let Some(sub_idx) = find_next_substitution(settings, from_idx, scratch) {
         let m = scratch.mod_evals[sub_idx as usize];
@@ -3490,13 +3493,13 @@ fn start_post_substitutions<L: Lookup, T: TraceSink>(
     )
 }
 
-fn apply_trim_and_pad<L: Lookup, T: TraceSink>(
+fn apply_trim_and_pad<L: Lookup>(
     lookup: &L,
     loop_depth: u32,
     settings: Settings,
     mut value: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<ByteSpan, ExpandError> {
     if settings.limit != 0 {
         let next_start =
@@ -3521,7 +3524,7 @@ fn apply_trim_and_pad<L: Lookup, T: TraceSink>(
         scratch.dyn_program.bytes = tmp_v;
         res.map_err(ExpandError::Outside)?;
         value = finish_span(next_start, &scratch.work_bytes)?;
-        if T::ENABLED {
+        if trace.enabled() {
             let mut num = [0u8; 21];
             trace.push_line(
                 loop_depth,
@@ -3552,7 +3555,7 @@ fn apply_trim_and_pad<L: Lookup, T: TraceSink>(
         scratch.dyn_program.bytes = tmp_v;
         res.map_err(ExpandError::Outside)?;
         value = finish_span(next_start, &scratch.work_bytes)?;
-        if T::ENABLED {
+        if trace.enabled() {
             let mut num = [0u8; 21];
             trace.push_line(
                 loop_depth,
@@ -3568,7 +3571,7 @@ fn apply_trim_and_pad<L: Lookup, T: TraceSink>(
     Ok(value)
 }
 
-fn finish_postprocess<L: Lookup, T: TraceSink>(
+fn finish_postprocess<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -3576,7 +3579,7 @@ fn finish_postprocess<L: Lookup, T: TraceSink>(
     settings: Settings,
     mut value: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let loop_depth = ctx.depth + 1;
     value = apply_trim_and_pad(lookup, loop_depth, settings, value, scratch, trace)?;
@@ -3585,7 +3588,7 @@ fn finish_postprocess<L: Lookup, T: TraceSink>(
             u32::try_from(scratch.work_bytes.len()).map_err(|_| ExpandError::BufferOverflow)?;
         push_decimal_u32(value.len, &mut scratch.work_bytes);
         value = finish_span(next_start, &scratch.work_bytes)?;
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(
                 loop_depth,
                 &[b"replacing with length: ", value.slice(&scratch.work_bytes)],
@@ -3599,7 +3602,7 @@ fn finish_postprocess<L: Lookup, T: TraceSink>(
             u32::try_from(scratch.work_bytes.len()).map_err(|_| ExpandError::BufferOverflow)?;
         push_decimal_u32(width, &mut scratch.work_bytes);
         value = finish_span(next_start, &scratch.work_bytes)?;
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(
                 loop_depth,
                 &[b"replacing with width: ", value.slice(&scratch.work_bytes)],
@@ -3610,14 +3613,14 @@ fn finish_postprocess<L: Lookup, T: TraceSink>(
     Ok(Some(EvalOutcome::Value(final_span)))
 }
 
-fn finish_replace_stop<S, T: TraceSink>(
+fn finish_replace_stop<S>(
     template: &Template,
     ctx: &Context<S>,
     marks: ReplaceMarks,
     scratch: &mut Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<EvalOutcome, ExpandError> {
-    if T::ENABLED {
+    if trace.enabled() {
         trace.push_line(
             ctx.depth + 1,
             &[
@@ -3632,15 +3635,15 @@ fn finish_replace_stop<S, T: TraceSink>(
     Ok(EvalOutcome::StopScan)
 }
 
-fn finish_replace_value<S, T: TraceSink>(
+fn finish_replace_value<S>(
     template: &Template,
     ctx: &Context<S>,
     marks: ReplaceMarks,
     value: ByteSpan,
     scratch: &mut Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<ByteSpan, ExpandError> {
-    if T::ENABLED {
+    if trace.enabled() {
         trace.push_line(
             ctx.depth + 1,
             &[
@@ -3667,13 +3670,13 @@ fn finish_replace_value<S, T: TraceSink>(
     })
 }
 
-fn eval_single_base<L: Lookup, T: TraceSink>(
+fn eval_single_base<L: Lookup>(
     lookup: &L,
     ctx: Context<L::Scope>,
     op: SingleBaseOp,
     input: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<ByteSpan, ExpandError> {
     let out_start =
         u32::try_from(scratch.work_bytes.len()).map_err(|_| ExpandError::BufferOverflow)?;
@@ -3722,7 +3725,7 @@ fn eval_single_base<L: Lookup, T: TraceSink>(
     clippy::too_many_arguments,
     reason = "evaluates pane search op directly against scratch work_bytes"
 )]
-fn eval_pane_search_op<L: Lookup, T: TraceSink>(
+fn eval_pane_search_op<L: Lookup>(
     lookup: &L,
     ctx: Context<L::Scope>,
     regex: bool,
@@ -3730,11 +3733,11 @@ fn eval_pane_search_op<L: Lookup, T: TraceSink>(
     is: usize,
     ie: usize,
     scratch: &mut Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
     match lookup.pane_search(ctx.scope, &scratch.work_bytes[is..ie], regex, ignore_case) {
         PaneSearchOutcome::NoPane => {
-            if T::ENABLED {
+            if trace.enabled() {
                 trace.push_line(
                     ctx.depth + 1,
                     &[b"search '", &scratch.work_bytes[is..ie], b"' but no pane"],
@@ -3743,7 +3746,7 @@ fn eval_pane_search_op<L: Lookup, T: TraceSink>(
             push_work_byte(&mut scratch.work_bytes, b'0')
         }
         PaneSearchOutcome::Matched { pane, line } => {
-            if T::ENABLED {
+            if trace.enabled() {
                 let mut id_buf = [0u8; 12];
                 let id_slice = format_u32_stack(pane.raw(), &mut id_buf);
                 trace.push_line(
@@ -3846,7 +3849,7 @@ fn eval_match_compare<L: Lookup>(
     res
 }
 
-fn eval_arithmetic_pair<S, T: TraceSink>(
+fn eval_arithmetic_pair<S>(
     op: ArithmeticOp,
     floating: bool,
     precision: usize,
@@ -3857,10 +3860,10 @@ fn eval_arithmetic_pair<S, T: TraceSink>(
     rs: usize,
     re: usize,
     scratch: &mut Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
     let Some(a) = Binary64::parse(&scratch.work_bytes[ls..le]) else {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(
                 loop_depth,
                 &[
@@ -3872,7 +3875,7 @@ fn eval_arithmetic_pair<S, T: TraceSink>(
         return Ok(());
     };
     let Some(b) = Binary64::parse(&scratch.work_bytes[rs..re]) else {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(
                 loop_depth,
                 &[
@@ -3883,7 +3886,7 @@ fn eval_arithmetic_pair<S, T: TraceSink>(
         }
         return Ok(());
     };
-    if T::ENABLED {
+    if trace.enabled() {
         let (ea, eb) = if floating {
             (a, b)
         } else {
@@ -3903,7 +3906,7 @@ fn eval_arithmetic_pair<S, T: TraceSink>(
         )?;
     }
     expression_value_into(floating, precision, op, a, b, &mut scratch.work_bytes);
-    if T::ENABLED {
+    if trace.enabled() {
         trace.push_line(
             loop_depth,
             &[
@@ -3915,7 +3918,7 @@ fn eval_arithmetic_pair<S, T: TraceSink>(
     Ok(())
 }
 
-fn eval_compare_pair<L: Lookup, T: TraceSink>(
+fn eval_compare_pair<L: Lookup>(
     lookup: &L,
     cmp_mod: EvalModifier,
     loop_depth: u32,
@@ -3925,9 +3928,9 @@ fn eval_compare_pair<L: Lookup, T: TraceSink>(
     re: usize,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
-    if T::ENABLED {
+    if trace.enabled() {
         let name = cmp_mod.name.as_bytes();
         trace.push_line(
             loop_depth,
@@ -3965,7 +3968,7 @@ fn eval_compare_pair<L: Lookup, T: TraceSink>(
     }
 }
 
-fn eval_pair_base<L: Lookup, T: TraceSink>(
+fn eval_pair_base<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -3975,7 +3978,7 @@ fn eval_pair_base<L: Lookup, T: TraceSink>(
     right: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<ByteSpan, ExpandError> {
     let out_start =
         u32::try_from(scratch.work_bytes.len()).map_err(|_| ExpandError::BufferOverflow)?;
@@ -4006,7 +4009,7 @@ fn eval_pair_base<L: Lookup, T: TraceSink>(
                     for _ in 0..count {
                         scratch.work_bytes.extend_from_within(ls..le);
                     }
-                } else if T::ENABLED && piece_len != 0 {
+                } else if trace.enabled() && piece_len != 0 {
                     let body = raw_bytes(ctx.src, template, scratch, marks.body_raw);
                     trace.push_line(loop_depth, &[b"repeat is too long: ", body])?;
                 }
@@ -4030,12 +4033,12 @@ fn eval_pair_base<L: Lookup, T: TraceSink>(
     finish_span(out_start, &scratch.work_bytes)
 }
 
-fn eval_alias<L: Lookup, T: TraceSink>(
+fn eval_alias<L: Lookup>(
     lookup: &L,
     ctx: Context<L::Scope>,
     name: &[u8],
     scratch: &mut Scratch<L::Scope>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<bool, ExpandError> {
     scratch.lookup_bytes.clear();
     let mut overflow = false;
@@ -4087,7 +4090,7 @@ fn eval_alias<L: Lookup, T: TraceSink>(
             true
         }
     };
-    if T::ENABLED {
+    if trace.enabled() {
         let val_slice = &scratch.work_bytes[val_start..];
         let loop_depth = ctx.depth + 1;
         if found {
@@ -4134,13 +4137,13 @@ fn emit_literal_op<S>(
     Ok(())
 }
 
-fn emit_style_hash_op<S, T: TraceSink>(
+fn emit_style_hash_op<S>(
     hashes: u32,
     loop_depth: u32,
     scratch: &mut Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
-    if T::ENABLED {
+    if trace.enabled() {
         let mut num = [0u8; 12];
         trace.push_line(
             loop_depth,
@@ -4171,7 +4174,7 @@ enum JobOpAction {
     clippy::too_many_arguments,
     reason = "suspends active scan frame to expand a #() command in the VM"
 )]
-fn start_job_op<L: Lookup, T: TraceSink>(
+fn start_job_op<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -4182,15 +4185,15 @@ fn start_job_op<L: Lookup, T: TraceSink>(
     name_span: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<JobOpAction, ExpandError> {
     let loop_depth = ctx.depth + 1;
-    if T::ENABLED {
+    if trace.enabled() {
         let name = raw_bytes(ctx.src, template, scratch, name_span);
         trace.push_line(loop_depth, &[b"found #(): ", name])?;
     }
     if ctx.flags.no_jobs {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(loop_depth, &[b"#() is disabled"])?;
         }
         return Ok(JobOpAction::Continue);
@@ -4237,7 +4240,7 @@ fn start_job_op<L: Lookup, T: TraceSink>(
     Ok(JobOpAction::Suspend(next))
 }
 
-fn resume_job_cmd<L: Lookup, T: TraceSink>(
+fn resume_job_cmd<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -4246,7 +4249,7 @@ fn resume_job_cmd<L: Lookup, T: TraceSink>(
     expanded_cmd: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     if !scratch.needed_facts.is_empty() {
         scratch.work_bytes.truncate(work_mark as usize);
@@ -4276,7 +4279,7 @@ fn resume_job_cmd<L: Lookup, T: TraceSink>(
     scratch.work_bytes.truncate(work_mark as usize);
     let job_out = c_string(&scratch.lookup_bytes);
     if job_out.is_empty() {
-        if T::ENABLED {
+        if trace.enabled() {
             trace.push_line(ctx.depth + 1, &[b"#() result: "])?;
         }
         return Ok(Some(EvalOutcome::Value(ByteSpan::EMPTY)));
@@ -4297,12 +4300,12 @@ fn resume_job_cmd<L: Lookup, T: TraceSink>(
     enter_dynamic(lookup, template, job_ctx, out_span, scratch, steps, trace)
 }
 
-fn resume_job_out<S, T: TraceSink>(
+fn resume_job_out<S>(
     depth: u32,
     work_mark: u32,
     val: ByteSpan,
     scratch: &mut Scratch<S>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let dst = work_mark as usize;
     let src = val.start as usize;
@@ -4315,7 +4318,7 @@ fn resume_job_out<S, T: TraceSink>(
         start: work_mark,
         len: val.len,
     };
-    if T::ENABLED {
+    if trace.enabled() {
         trace.push_line(
             depth + 1,
             &[b"#() result: ", final_span.slice(&scratch.work_bytes)],
@@ -4324,7 +4327,7 @@ fn resume_job_out<S, T: TraceSink>(
     Ok(Some(EvalOutcome::Value(final_span)))
 }
 
-fn step_scan<L: Lookup, T: TraceSink>(
+fn step_scan<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -4335,7 +4338,7 @@ fn step_scan<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let loop_depth = ctx.depth + 1;
     while op_idx < op_end {
@@ -4350,13 +4353,13 @@ fn step_scan<L: Lookup, T: TraceSink>(
                 emit_style_hash_op(hashes, loop_depth, scratch, trace)?;
             }
             crate::compile::Op::EscapedChar(ch) => {
-                if T::ENABLED {
+                if trace.enabled() {
                     trace.push_line(loop_depth, &[b"found #", &[ch]])?;
                 }
                 push_work_byte(&mut scratch.work_bytes, ch)?;
             }
             crate::compile::Op::Alias(alias) => {
-                if T::ENABLED {
+                if trace.enabled() {
                     trace.push_line(
                         loop_depth,
                         &[b"found #", &[alias.byte()], b": ", alias.name()],
@@ -4375,7 +4378,7 @@ fn step_scan<L: Lookup, T: TraceSink>(
                 }
             }
             crate::compile::Op::Replace(repl_id) => {
-                if T::ENABLED {
+                if trace.enabled() {
                     let repl = prog(ctx.src, template, scratch).replacements[repl_id as usize];
                     let raw = raw_bytes(ctx.src, template, scratch, repl.raw);
                     trace.push_line(loop_depth, &[b"found #{}: ", raw])?;
@@ -4397,7 +4400,7 @@ fn step_scan<L: Lookup, T: TraceSink>(
         scratch.dyn_program.truncate(mark);
     }
     let span = finish_span(out_start, &scratch.work_bytes)?;
-    if T::ENABLED {
+    if trace.enabled() {
         trace.push_line(
             loop_depth,
             &[b"result is: ", span.slice(&scratch.work_bytes)],
@@ -4413,7 +4416,7 @@ fn expect_value(outcome: EvalOutcome) -> Result<ByteSpan, ExpandError> {
     }
 }
 
-fn resume_discarded<L: Lookup, T: TraceSink>(
+fn resume_discarded<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -4424,7 +4427,7 @@ fn resume_discarded<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     scratch.work_bytes.truncate(marks.work_mark as usize);
     if idx < end {
@@ -4463,7 +4466,7 @@ fn resume_discarded<L: Lookup, T: TraceSink>(
     )
 }
 
-fn resume_base_bool<L: Lookup, T: TraceSink>(
+fn resume_base_bool<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -4475,9 +4478,9 @@ fn resume_base_bool<L: Lookup, T: TraceSink>(
     val: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
-    if T::ENABLED {
+    if trace.enabled() {
         let op = if conjunction {
             b"&&".as_slice()
         } else {
@@ -4531,7 +4534,7 @@ fn resume_base_bool<L: Lookup, T: TraceSink>(
     )
 }
 
-fn resume_cond_condition<L: Lookup, T: TraceSink>(
+fn resume_cond_condition<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -4544,7 +4547,7 @@ fn resume_cond_condition<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let cs = cond_raw.start as usize;
     let ce = cs + (cond_raw.len as usize);
@@ -4554,14 +4557,14 @@ fn resume_cond_condition<L: Lookup, T: TraceSink>(
         ProgramSource::Dynamic => &scratch.dyn_program.bytes[cs..ce],
     };
     let same = exp_slice == raw_slice;
-    if T::ENABLED && same {
+    if trace.enabled() && same {
         trace.push_line(
             ctx.depth + 1,
             &[b"condition '", raw_slice, b"' not found; assuming false"],
         )?;
     }
     let matched = !same && truth(exp_slice);
-    if T::ENABLED {
+    if trace.enabled() {
         let status = if matched {
             b"' is true".as_slice()
         } else {
@@ -4644,15 +4647,15 @@ fn apply_regex_sub<L: Lookup>(
     finish_span(next_start, &scratch.work_bytes)
 }
 
-fn trace_regex_sub<T: TraceSink>(
+fn trace_regex_sub(
     depth: u32,
     pattern: ByteSpan,
     val: ByteSpan,
     next_value: ByteSpan,
     wb: &[u8],
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<(), ExpandError> {
-    if !T::ENABLED {
+    if !trace.enabled() {
         return Ok(());
     }
     trace.push_line(
@@ -4668,7 +4671,7 @@ fn trace_regex_sub<T: TraceSink>(
     )
 }
 
-fn resume_post<L: Lookup, T: TraceSink>(
+fn resume_post<L: Lookup>(
     lookup: &L,
     template: &Template,
     ctx: Context<L::Scope>,
@@ -4678,7 +4681,7 @@ fn resume_post<L: Lookup, T: TraceSink>(
     val: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let next_ctx = Context {
         depth: ctx.depth + 1,
@@ -4748,14 +4751,14 @@ fn resume_post<L: Lookup, T: TraceSink>(
     }
 }
 
-fn resume_base_value_frame<L: Lookup, T: TraceSink>(
+fn resume_base_value_frame<L: Lookup>(
     lookup: &L,
     template: &Template,
     frame: Frame<L::Scope>,
     val: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     match frame {
         Frame::BaseSingle {
@@ -4829,7 +4832,7 @@ fn resume_base_value_frame<L: Lookup, T: TraceSink>(
     }
 }
 
-fn resume_base_control_frame<L: Lookup, T: TraceSink>(
+fn resume_base_control_frame<L: Lookup>(
     lookup: &L,
     template: &Template,
     frame: Frame<L::Scope>,
@@ -4837,7 +4840,7 @@ fn resume_base_control_frame<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     match frame {
         Frame::BaseBool {
@@ -4907,14 +4910,14 @@ fn resume_base_control_frame<L: Lookup, T: TraceSink>(
     }
 }
 
-fn resume_job_frame<L: Lookup, T: TraceSink>(
+fn resume_job_frame<L: Lookup>(
     lookup: &L,
     template: &Template,
     frame: Frame<L::Scope>,
     val: ByteSpan,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     match frame {
         Frame::JobCmd {
@@ -4931,14 +4934,14 @@ fn resume_job_frame<L: Lookup, T: TraceSink>(
     }
 }
 
-fn resume_base_loop_frame<L: Lookup, T: TraceSink>(
+fn resume_base_loop_frame<L: Lookup>(
     lookup: &L,
     template: &Template,
     frame: Frame<L::Scope>,
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     let Frame::BaseLoop {
         ctx,
@@ -4987,7 +4990,7 @@ fn resume_base_loop_frame<L: Lookup, T: TraceSink>(
     )
 }
 
-fn resume_vm_frame<L: Lookup, T: TraceSink>(
+fn resume_vm_frame<L: Lookup>(
     lookup: &L,
     template: &Template,
     frame: Frame<L::Scope>,
@@ -4995,7 +4998,7 @@ fn resume_vm_frame<L: Lookup, T: TraceSink>(
     scratch: &mut Scratch<L::Scope>,
     steps: &mut u32,
     fixes: &mut Fixes,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<EvalOutcome>, ExpandError> {
     match frame {
         Frame::Scan {
@@ -5010,7 +5013,7 @@ fn resume_vm_frame<L: Lookup, T: TraceSink>(
                     scratch.dyn_program.truncate(mark);
                 }
                 let span = finish_span(out_start, &scratch.work_bytes)?;
-                if T::ENABLED && !scratch.facts_full {
+                if trace.enabled() && !scratch.facts_full {
                     trace.push_line(
                         ctx.depth + 1,
                         &[b"result is: ", span.slice(&scratch.work_bytes)],
@@ -5067,7 +5070,7 @@ fn resume_vm_frame<L: Lookup, T: TraceSink>(
     }
 }
 
-fn run_expand_loop<L: Lookup, T: TraceSink>(
+fn run_expand_loop<L: Lookup>(
     template: &Template,
     lookup: &L,
     root_ctx: Context<L::Scope>,
@@ -5075,7 +5078,7 @@ fn run_expand_loop<L: Lookup, T: TraceSink>(
     steps: &mut u32,
     fixes: &mut Fixes,
     trace_depth: &mut u32,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<Option<ByteSpan>, ExpandError> {
     *trace_depth = root_ctx.depth;
     let mut outcome = enter_sub(
@@ -5123,14 +5126,14 @@ fn run_expand_loop<L: Lookup, T: TraceSink>(
     }
 }
 
-fn expand_with_trace<'s, L: Lookup, T: TraceSink>(
+fn expand_with_trace<'s, L: Lookup>(
     template: &Template,
     lookup: &L,
     scope: L::Scope,
     flags: Flags,
     scratch: &'s mut Scratch<L::Scope>,
     output: &mut Vec<u8>,
-    trace: &mut T,
+    trace: &mut TraceSlot<'_>,
 ) -> Result<ExpandOutcome<'s>, ExpandError> {
     output.clear();
     scratch.clear();
@@ -5270,7 +5273,7 @@ pub fn expand<'s, L: Lookup>(
     scratch: &'s mut Scratch<L::Scope>,
     output: &mut Vec<u8>,
 ) -> Result<ExpandOutcome<'s>, ExpandError> {
-    let mut no_trace = NoTrace;
+    let mut no_trace = TraceSlot(None);
     expand_with_trace(
         template,
         lookup,
@@ -5381,21 +5384,21 @@ pub fn expand_verbose<'s, L: Lookup>(
     let template = match Template::compile_verbose(input) {
         Ok(template) => template,
         Err(CompileError::WorkLimitExceeded { max }) => {
-            let mut trace = VecTrace {
+            let mut trace = TraceSlot(Some(VecTrace {
                 lines: trace_out,
                 total_bytes: 0,
                 suppressed: false,
-            };
+            }));
             trace_step_limit(0, max, &mut trace);
             return Err(ExpandError::StepLimitExceeded { limit: max });
         }
         Err(other) => return Err(ExpandError::CompileLimitExceeded(other)),
     };
-    let mut trace = VecTrace {
+    let mut trace = TraceSlot(Some(VecTrace {
         lines: trace_out,
         total_bytes: 0,
         suppressed: false,
-    };
+    }));
     let res = expand_with_trace(&template, lookup, scope, flags, scratch, output, &mut trace);
     if !matches!(
         res,

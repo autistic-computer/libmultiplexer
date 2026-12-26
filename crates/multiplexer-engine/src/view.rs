@@ -1895,7 +1895,7 @@ fn populate_mouse_panes(
         }
     }
     if any_floating {
-        scratch.pane_records.sort_unstable_by(|a, b| {
+        crate::small_sort::sort_unstable_by(&mut scratch.pane_records, |a, b| {
             a.z_order
                 .cmp(&b.z_order)
                 .then_with(|| a.view.id.cmp(&b.view.id))
@@ -2565,8 +2565,9 @@ fn resolve_pane_border_styles(
 }
 
 fn finalize_pane_z_order(out: &mut ClientViewBuffer) {
-    out.z_rank_scratch
-        .sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    crate::small_sort::sort_unstable_by(&mut out.z_rank_scratch, |a, b| {
+        a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
+    });
     for (rank, &(_, _, slot)) in out.z_rank_scratch.iter().enumerate() {
         out.panes[slot].z_order = u32::try_from(rank).unwrap_or(u32::MAX);
     }
@@ -3217,8 +3218,7 @@ fn populate_display_panes_entries(
         }
         push_display_pane_entry(stores, now_ms, ctx, &detail, pos, facts, palette, out)?;
     }
-    out.z_rank_scratch
-        .sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
+    crate::small_sort::sort_unstable_by_key(&mut out.z_rank_scratch, |a| std::cmp::Reverse(a.0));
     let float_count = out.z_rank_scratch.len();
     for idx in 0..float_count {
         let pos = out.z_rank_scratch[idx].2;

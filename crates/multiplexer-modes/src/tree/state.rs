@@ -1405,14 +1405,14 @@ fn sort_list(list: &mut [u32], nodes: &[Node], order: SortOrder, direction: Sort
     if list.len() < 2 {
         return;
     }
-    list.sort_by_key(|&idx| nodes[idx as usize].original_index);
+    crate::small_sort::sort_stable_by_key(list, |&idx| nodes[idx as usize].original_index);
     if order == SortOrder::Order {
         if direction == SortDirection::Reversed {
             list.reverse();
         }
         return;
     }
-    list.sort_by(|&a, &b| {
+    crate::small_sort::sort_stable_by(list, |&a, &b| {
         compare_sort_keys(
             &nodes[a as usize].sort_keys,
             &nodes[b as usize].sort_keys,

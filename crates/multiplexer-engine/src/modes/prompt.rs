@@ -492,7 +492,7 @@ fn collect_completion_candidates(stores: &Stores, request: &CompletionRequest) -
                 .map(<[u8]>::to_vec),
         );
     }
-    out.sort();
+    crate::small_sort::sort_stable(&mut out);
     out.dedup();
     out.truncate(COMPLETION_LIMIT);
     out

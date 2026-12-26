@@ -999,7 +999,7 @@ impl Stores {
             out.push(cid);
         }
         if out.len() > 1 {
-            out.sort_unstable();
+            crate::small_sort::sort_unstable(out);
         }
     }
 

@@ -420,7 +420,7 @@ fn apply_pane_tabs(meta: &mut PaneMeta, stops: &[u32]) -> Result<(), Vec<u8>> {
         .into_bytes());
     }
     let mut sorted = stops.to_vec();
-    sorted.sort_unstable();
+    crate::small_sort::sort_unstable(&mut sorted);
     sorted.dedup();
     meta.tabs = Some(sorted);
     Ok(())

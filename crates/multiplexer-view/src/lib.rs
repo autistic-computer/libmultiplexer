@@ -173,6 +173,7 @@
 
 mod border;
 mod format_draw;
+mod small_sort;
 mod status_bar;
 mod style;
 

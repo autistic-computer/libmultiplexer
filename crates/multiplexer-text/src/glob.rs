@@ -610,7 +610,7 @@ fn lookup_class(name: &[u8]) -> Option<CharClass> {
 
 fn in_class(
     mode: PassMode,
-    non_ascii: &impl Fn(PrimClass, u32) -> bool,
+    non_ascii: &dyn Fn(PrimClass, u32) -> bool,
     class: CharClass,
     point: u32,
 ) -> bool {
@@ -866,7 +866,7 @@ fn range_start(
 fn parse_atom(
     budget: &mut WorkBudget,
     mode: PassMode,
-    non_ascii: &impl Fn(PrimClass, u32) -> bool,
+    non_ascii: &dyn Fn(PrimClass, u32) -> bool,
     sym: u32,
     target: u32,
     pattern: &[u8],
@@ -927,7 +927,7 @@ fn parse_atom(
 fn bracket_body(
     budget: &mut WorkBudget,
     mode: PassMode,
-    non_ascii: &impl Fn(PrimClass, u32) -> bool,
+    non_ascii: &dyn Fn(PrimClass, u32) -> bool,
     pattern: &[u8],
     start: usize,
     target: u32,
@@ -958,7 +958,7 @@ fn bracket_body(
 fn bracket_step(
     budget: &mut WorkBudget,
     mode: PassMode,
-    non_ascii: &impl Fn(PrimClass, u32) -> bool,
+    non_ascii: &dyn Fn(PrimClass, u32) -> bool,
     pattern: &[u8],
     start: usize,
     target: u32,
@@ -979,7 +979,7 @@ fn bracket_step(
 fn step(
     budget: &mut WorkBudget,
     mode: PassMode,
-    non_ascii: &impl Fn(PrimClass, u32) -> bool,
+    non_ascii: &dyn Fn(PrimClass, u32) -> bool,
     pattern: &[u8],
     sym: u32,
     rest: usize,
@@ -1029,7 +1029,7 @@ fn collapse_stars(
 fn match_segment(
     budget: &mut WorkBudget,
     mode: PassMode,
-    non_ascii: &impl Fn(PrimClass, u32) -> bool,
+    non_ascii: &dyn Fn(PrimClass, u32) -> bool,
     pattern: &[u8],
     p_start: usize,
     name: &[u8],
@@ -1059,7 +1059,7 @@ fn match_segment(
 fn find_first_segment(
     budget: &mut WorkBudget,
     mode: PassMode,
-    non_ascii: &impl Fn(PrimClass, u32) -> bool,
+    non_ascii: &dyn Fn(PrimClass, u32) -> bool,
     pattern: &[u8],
     p_start: usize,
     name: &[u8],
@@ -1079,7 +1079,7 @@ fn find_first_segment(
 fn match_core(
     budget: &mut WorkBudget,
     mode: PassMode,
-    non_ascii: &impl Fn(PrimClass, u32) -> bool,
+    non_ascii: &dyn Fn(PrimClass, u32) -> bool,
     pattern: &[u8],
     name: &[u8],
 ) -> Result<bool, MatchError> {
@@ -1127,7 +1127,7 @@ fn ascii_lower(point: u32) -> u32 {
     }
 }
 
-fn fold_lower(mode: PassMode, table: &impl Fn(u32) -> Option<CharacterInfo>, point: u32) -> u32 {
+fn fold_lower(mode: PassMode, table: &dyn Fn(u32) -> Option<CharacterInfo>, point: u32) -> u32 {
     if point < 0x80 {
         return ascii_lower(point);
     }
@@ -1165,7 +1165,7 @@ fn ascii_class(class: CharClass, point: u32) -> bool {
 
 fn fold_char_class(
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     class: CharClass,
     point: u32,
 ) -> bool {
@@ -1306,7 +1306,7 @@ fn fold_after_bracket_hit(
 fn fold_range_start(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     kind: AtomKind,
     sym: u32,
     target: u32,
@@ -1348,7 +1348,7 @@ fn fold_range_start(
 fn fold_parse_bracket_atom(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     kind: u32,
     body: usize,
     target: u32,
@@ -1408,7 +1408,7 @@ fn fold_parse_bracket_atom(
 fn fold_parse_atom(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     sym: u32,
     target: u32,
     pattern: &[u8],
@@ -1450,7 +1450,7 @@ fn fold_parse_atom(
 fn fold_bracket_body(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     start: usize,
     target: u32,
@@ -1481,7 +1481,7 @@ fn fold_bracket_body(
 fn fold_bracket_step(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     start: usize,
     target: u32,
@@ -1502,7 +1502,7 @@ fn fold_bracket_step(
 fn fold_step(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     sym: u32,
     rest: usize,
@@ -1584,7 +1584,7 @@ fn fold_advance_until_star_or_fail(
     budget: &mut WorkBudget,
     scratch: &mut FoldScratch,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     name: &[u8],
     p_pos: &mut usize,
@@ -1626,7 +1626,7 @@ fn fold_match_backtrack(
     budget: &mut WorkBudget,
     scratch: &mut FoldScratch,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     first_star_p: usize,
     name: &[u8],
@@ -1651,7 +1651,7 @@ fn fold_match_backtrack_run(
     budget: &mut WorkBudget,
     scratch: &mut FoldScratch,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     first_star_p: usize,
     name: &[u8],
@@ -1706,7 +1706,7 @@ fn fold_match_backtrack_run(
 fn fold_match_segment(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     p_start: usize,
     name: &[u8],
@@ -1736,7 +1736,7 @@ fn fold_match_segment(
 fn fold_find_first_segment(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     p_start: usize,
     name: &[u8],
@@ -1756,7 +1756,7 @@ fn fold_find_first_segment(
 fn fold_match_no_brackets(
     budget: &mut WorkBudget,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     first_star_p: usize,
     name: &[u8],
@@ -1801,7 +1801,7 @@ fn fold_match_core(
     budget: &mut WorkBudget,
     scratch: &mut FoldScratch,
     mode: PassMode,
-    table: &impl Fn(u32) -> Option<CharacterInfo>,
+    table: &dyn Fn(u32) -> Option<CharacterInfo>,
     pattern: &[u8],
     name: &[u8],
 ) -> Result<bool, MatchError> {

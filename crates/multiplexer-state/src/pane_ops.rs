@@ -4580,7 +4580,7 @@ impl State {
             ranked.push((pane.active_point, slot));
             cur = pane.next_in_window;
         }
-        ranked.sort_unstable_by_key(|&(point, _)| point);
+        crate::small_sort::sort_unstable_by_key(&mut ranked, |&(point, _)| point);
         let mut next = 1_u32;
         for (_, slot) in ranked {
             if slot != target {

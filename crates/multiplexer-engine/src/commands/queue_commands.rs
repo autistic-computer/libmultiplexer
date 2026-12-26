@@ -1015,7 +1015,7 @@ fn handle_source_glob(
                 }
             } else {
                 let mut sorted: Vec<&[u8]> = paths.to_vec();
-                sorted.sort_unstable();
+                crate::small_sort::sort_unstable(&mut sorted);
                 for path in sorted {
                     if run.pending_files.len() >= SOURCE_FILES_MAX {
                         ctx.decrement_source_depth(run.owner_client);

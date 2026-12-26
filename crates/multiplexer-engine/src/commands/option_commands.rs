@@ -1473,7 +1473,7 @@ fn push_layout_and_tail_option_changes(ctx: &mut CommandContext<'_>, name: &[u8]
     let old_borders = if name == b"pane-border-status" {
         let mut windows = Vec::new();
         ctx.state().collect_windows(&mut windows);
-        windows.sort_unstable();
+        crate::small_sort::sort_unstable(&mut windows);
         windows
             .into_iter()
             .filter_map(|wid| Some((wid, ctx.state().window_border_status(wid)?)))
@@ -1544,7 +1544,7 @@ pub(crate) fn apply_pending_automatic_rename(
     stores.pending_automatic_rename = false;
     let mut windows = Vec::new();
     stores.state.collect_windows(&mut windows);
-    windows.sort_unstable();
+    crate::small_sort::sort_unstable(&mut windows);
     let mut needed = Vec::new();
     for wid in windows {
         if let Err(queries) = try_automatic_rename_window(stores, wid, now_ms, &[]) {

@@ -359,7 +359,7 @@ impl DeadlineQueue {
             });
         }
         if status_split > 0 || cycle_split > 0 {
-            out.sort_by_key(|entry| {
+            crate::small_sort::sort_stable_by_key(out, |entry| {
                 (
                     entry.at_ms,
                     deadline_tag_rank(entry.tag),

@@ -139,7 +139,7 @@ fn sort_sessions(state: &State, sessions: &mut [SessionId], order: Option<SortOr
         }
         return;
     }
-    sessions.sort_by(|&a, &b| {
+    crate::small_sort::sort_stable_by(sessions, |&a, &b| {
         let ord = compare_sessions(state, a, b, order);
         if rev { ord.reverse() } else { ord }
     });
@@ -242,7 +242,7 @@ fn sort_winlinks(
         }
         return;
     }
-    links.sort_by(|a, b| {
+    crate::small_sort::sort_stable_by(links, |a, b| {
         let ord = compare_winlinks(state, *a, *b, order);
         if rev { ord.reverse() } else { ord }
     });
@@ -367,7 +367,7 @@ fn sort_panes(
         }
         return;
     }
-    panes.sort_by(|&a, &b| {
+    crate::small_sort::sort_stable_by(panes, |&a, &b| {
         let ord = compare_panes(ctx, window, a, b, order);
         if rev { ord.reverse() } else { ord }
     });
@@ -560,7 +560,7 @@ fn print_all_variables(ctx: &mut CommandContext<'_>, target: FormatTarget<'_>) -
             entries.push((var.name, var.eval));
         }
     }
-    entries.sort_unstable_by_key(|&(name, _)| name);
+    crate::small_sort::sort_unstable_by_key(&mut entries, |&(name, _)| name);
     let mut value = Vec::new();
     let mut missing_queries: Vec<PaneFactQuery> = Vec::new();
     for (name, eval) in entries {

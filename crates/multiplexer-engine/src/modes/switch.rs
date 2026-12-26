@@ -107,7 +107,7 @@ fn filter_switch_matches(state: &mut SwitchModeState) {
             state.matches.push(idx);
         }
     }
-    state.matches.sort_by(|&a, &b| {
+    crate::small_sort::sort_stable_by(&mut state.matches, |&a, &b| {
         let ia = &state.items[a];
         let ib = &state.items[b];
         ib.score
@@ -424,7 +424,7 @@ fn fuzzy_match_group(
         }
     }
     if any {
-        cols.sort_unstable();
+        crate::small_sort::sort_unstable(&mut cols);
         Some((total, cols))
     } else {
         None

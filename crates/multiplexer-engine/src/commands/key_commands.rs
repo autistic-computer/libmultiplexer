@@ -781,7 +781,7 @@ fn sort_key_rows(rows: &mut [BorrowedKeyRow<'_>], order: ListSortOrder, directio
         | ListSortOrder::Modifier
         | ListSortOrder::Table
         | ListSortOrder::Other => {
-            rows.sort_by(|left, right| {
+            crate::small_sort::sort_stable_by(rows, |left, right| {
                 let cmp = compare_key_rows(order, *left, *right);
                 match direction {
                     SortDirection::Forward => cmp,

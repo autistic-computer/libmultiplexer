@@ -411,7 +411,7 @@ impl EventPayload {
                 pairs.push((key, value));
             }
         }
-        pairs.sort_by(|left, right| left.0.cmp(&right.0));
+        crate::small_sort::sort_stable_by(&mut pairs, |left, right| left.0.cmp(&right.0));
         pairs
             .into_iter()
             .map(|(key, value)| {
@@ -1924,7 +1924,7 @@ pub(crate) fn take_woken_waits(stores: &mut Stores) -> Vec<WokenWait> {
     if !woken_client.is_empty() {
         let mut client_order = Vec::new();
         stores.state.collect_clients(&mut client_order);
-        woken_client.sort_by_key(|entry| {
+        crate::small_sort::sort_stable_by_key(&mut woken_client, |entry| {
             entry
                 .client
                 .and_then(|cid| client_order.iter().position(|&id| id == cid))
@@ -2347,7 +2347,7 @@ fn extract_hook_commands(
         .iter()
         .map(|item| (&item.key, &item.value))
         .collect();
-    items.sort_by_key(|&(left, _)| left);
+    crate::small_sort::sort_stable_by_key(&mut items, |&(left, _)| left);
     let mut out = Vec::new();
     let mut parse_env = stores.parse_env.clone();
     for (_, value) in items {

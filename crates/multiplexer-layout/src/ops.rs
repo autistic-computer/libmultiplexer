@@ -984,7 +984,7 @@ pub(crate) fn rotate_in_tree(
         };
         mapping.push((id, pane_order[next_pos]));
     }
-    mapping.sort_unstable_by_key(|&(from, _)| from);
+    crate::small_sort::sort_unstable_by_key(&mut mapping, |&(from, _)| from);
     tree.remap_pane_ids(|id| {
         mapping
             .binary_search_by_key(&id, |&(from, _)| from)

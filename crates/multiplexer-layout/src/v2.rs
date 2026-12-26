@@ -41,7 +41,7 @@ fn build_dump_pane_table(pane_order: &[PaneKey], focus: &Focus) -> Vec<DumpPaneI
             last_rank: None,
         })
         .collect();
-    table.sort_unstable_by_key(|entry| entry.pane);
+    crate::small_sort::sort_unstable_by_key(&mut table, |entry| entry.pane);
     for (rank, &pane) in focus.last.iter().enumerate() {
         if let Ok(idx) = table.binary_search_by_key(&pane, |entry| entry.pane) {
             table[idx].last_rank = Some(u32::try_from(rank).expect("last rank fits u32"));
@@ -589,7 +589,7 @@ fn validate_leaves(leaves: &[LeafMeta]) -> Result<(), Vec<u8>> {
 
 fn has_duplicates(iter: impl Iterator<Item = u32>) -> bool {
     let mut values: Vec<u32> = iter.collect();
-    values.sort_unstable();
+    crate::small_sort::sort_unstable(&mut values);
     values.windows(2).any(|pair| pair[0] == pair[1])
 }
 
@@ -600,7 +600,7 @@ fn bind_and_focus(
     current_focus: &Focus,
     modal: Option<PaneKey>,
 ) -> (Vec<PaneKey>, Focus, Vec<PaneKey>, Option<QuirkFix>) {
-    leaves.sort_unstable_by_key(|leaf| leaf.index);
+    crate::small_sort::sort_unstable_by_key(leaves, |leaf| leaf.index);
     let tree_indices: Vec<u32> = tree
         .all_panes_in_tree_order()
         .into_iter()
@@ -612,7 +612,7 @@ fn bind_and_focus(
         .enumerate()
         .map(|(pos, idx)| (idx, pos))
         .collect();
-    ranked.sort_by_key(|&(idx, _)| idx);
+    crate::small_sort::sort_stable_by_key(&mut ranked, |&(idx, _)| idx);
     let mut assigned = vec![PaneKey::new(0); tree_indices.len()];
     let mut active = current_focus.active;
     let mut last_pairs: Vec<(u32, PaneKey)> = Vec::new();
@@ -632,8 +632,8 @@ fn bind_and_focus(
             }
         }
     }
-    last_pairs.sort_by_key(|&(rank, _)| rank);
-    float_pairs.sort_by_key(|&(z, _)| z);
+    crate::small_sort::sort_stable_by_key(&mut last_pairs, |&(rank, _)| rank);
+    crate::small_sort::sort_stable_by_key(&mut float_pairs, |&(z, _)| z);
     let mut fix = None;
     let mut last = Vec::with_capacity(last_pairs.len());
     for (_, pane) in last_pairs {

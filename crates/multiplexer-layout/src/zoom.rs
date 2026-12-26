@@ -280,7 +280,7 @@ pub(crate) fn check_zoom_invariants(
     if !saw_zoomed {
         return Err(LayoutInvariantError::ZoomStateInvalid);
     }
-    live_floats.sort_unstable();
+    crate::small_sort::sort_unstable(&mut live_floats);
     let mut expected_floats = Vec::new();
     for (pane, _, floating) in saved_tree.all_panes_in_tree_order() {
         if floating
@@ -290,7 +290,7 @@ pub(crate) fn check_zoom_invariants(
             expected_floats.push(pane);
         }
     }
-    expected_floats.sort_unstable();
+    crate::small_sort::sort_unstable(&mut expected_floats);
     if live_floats != expected_floats {
         return Err(LayoutInvariantError::ZoomStateInvalid);
     }

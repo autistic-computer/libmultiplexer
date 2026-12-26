@@ -4511,7 +4511,7 @@ impl State {
         self.apply_synced_link_alerts(member_slot, &target_entries);
         let target_session_id = self.session_record(target_slot).id;
         let mut target_windows: Vec<WindowSlot> = target_pairs.iter().map(|&(_, w)| w).collect();
-        target_windows.sort_unstable();
+        crate::small_sort::sort_unstable(&mut target_windows);
         target_windows.dedup();
         self.emit_synced_window_linked_events(
             target_session_id,
@@ -4560,7 +4560,7 @@ impl State {
             seen.push((link.window, position));
             cursor = link.next_in_session;
         }
-        seen.sort_unstable();
+        crate::small_sort::sort_unstable(&mut seen);
         let mut counts: Vec<SyncWindowCount> = Vec::new();
         for (window, position) in seen {
             match counts.last_mut() {
@@ -4621,7 +4621,9 @@ impl State {
         }
         remaining_existing
             .retain(|entry| entry.count > 0 && target_windows.binary_search(&entry.window).is_ok());
-        remaining_existing.sort_unstable_by_key(|entry| entry.first_position);
+        crate::small_sort::sort_unstable_by_key(&mut remaining_existing, |entry| {
+            entry.first_position
+        });
         for entry in remaining_existing {
             let window_id = self.window_record(entry.window).id;
             for _ in 0..entry.count {
@@ -5215,7 +5217,9 @@ impl State {
             cursor = link.next_in_window;
         }
         if links.len() > 1 {
-            links.sort_unstable_by_key(|&(session, index, _)| (session.index(), index));
+            crate::small_sort::sort_unstable_by_key(&mut links, |&(session, index, _)| {
+                (session.index(), index)
+            });
         }
         for (session_slot, _, link_slot) in links {
             self.detach_link(session_slot, link_slot, closed_panes);
