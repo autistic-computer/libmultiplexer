@@ -119,6 +119,10 @@ impl KeyContext<'static> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyAction<'tables> {
     /// Execute a matched key binding from the key-table store.
+    ///
+    /// Lookups use [`Store::binding_for_routing`] so routing never parses
+    /// built-in defaults; call [`BindingView::resolved_commands`] or
+    /// [`BindingView::shared_commands`] to obtain pre-parsed commands.
     RunBinding {
         binding: BindingView<'tables>,
         /// `true` if the repeat window is armed after this match.
@@ -181,7 +185,10 @@ enum TableStep<'tables> {
 ///    table. Unbound keys in a non-default table drop; unbound keys in the
 ///    default table and unmodified mouse-move keys forward to the pane.
 ///
-/// Allocates nothing.
+/// Allocates nothing. Matched bindings come from
+/// [`Store::binding_for_routing`], so [`BindingView::commands`] may be empty
+/// for a built-in default until [`BindingView::resolved_commands`] or
+/// [`BindingView::shared_commands`] is called.
 ///
 /// # Example
 ///

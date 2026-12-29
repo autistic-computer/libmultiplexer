@@ -539,8 +539,12 @@ pub struct BindingView<'a> {
     pub key: KeyCode,
     /// Formatted command text as shown by `list-keys`.
     pub command: &'a [u8],
-    /// Pre-parsed commands when bound with [`Store::bind_key_commands`] or
-    /// loaded from defaults; empty otherwise.
+    /// Already-materialized pre-parsed commands, or empty when bound with
+    /// [`Store::bind_key`] or when returned from [`Store::binding_for_routing`]
+    /// for a built-in default that has not been parsed yet.
+    ///
+    /// Call [`BindingView::resolved_commands`] or
+    /// [`BindingView::shared_commands`] to parse a lazy default on demand.
     pub commands: &'a [Command],
     pub note: Option<&'a [u8]>,
     pub repeat: Repeat,
@@ -555,24 +559,31 @@ impl PartialEq for BindingView<'_> {
             && self.note == other.note
             && self.repeat == other.repeat
             && match (self.default_index, other.default_index) {
-                (Some(a), Some(b)) => a == b,
+                (Some(a), Some(b)) if a == b => true,
                 (None, None) => self.commands == other.commands,
                 _ => self.resolved_commands() == other.resolved_commands(),
             }
     }
 }
 
-impl BindingView<'_> {
-    fn resolved_commands(&self) -> &[Command] {
-        if !self.commands.is_empty() {
-            return self.commands;
+impl<'a> BindingView<'a> {
+    /// Returns the pre-parsed commands for this binding, parsing and caching a
+    /// built-in default on first use when looked up via
+    /// [`Store::binding_for_routing`].
+    ///
+    /// Returns an empty slice for raw text bindings added with
+    /// [`Store::bind_key`].
+    pub fn resolved_commands(&self) -> &'a [Command] {
+        if let Some(parsed) = self.parsed {
+            return parsed.as_ref();
         }
         self.default_index
             .map_or(&[], |idx| default_parsed_command(usize::from(idx)).as_ref())
     }
 
     /// Clones the shared `Arc<[Command]>` handle if this binding holds
-    /// pre-parsed commands.
+    /// pre-parsed commands, parsing and caching a built-in default on first
+    /// use.
     pub fn shared_commands(&self) -> Option<Arc<[Command]>> {
         if let Some(parsed) = self.parsed {
             return Some(Arc::clone(parsed));
@@ -971,8 +982,10 @@ impl Store {
     /// Looks up the active binding for `key` (normalized) in `table` without
     /// parsing an unmaterialized built-in default command.
     ///
-    /// Intended for zero-allocation key routing; call
-    /// [`BindingView::shared_commands`] when the matched binding executes.
+    /// Intended for zero-allocation key routing; [`BindingView::commands`] may
+    /// be empty for an unmaterialized built-in default. Call
+    /// [`BindingView::resolved_commands`] or [`BindingView::shared_commands`]
+    /// when the matched binding executes.
     pub fn binding_for_routing(&self, table: &[u8], key: KeyCode) -> Option<BindingView<'_>> {
         let index = self.find_table(c_string(table))?;
         let normalized = key.normalize();
@@ -3990,5 +4003,37 @@ mod tests {
         store.reset_key(b"prefix", parse_key(b"Tab")).unwrap();
         let restored = store.binding(b"prefix", parse_key(b"Tab")).unwrap();
         assert_eq!(restored.commands.len(), 3);
+    }
+
+    #[test]
+    fn resolved_commands_and_equality_cover_lazy_raw_and_shared_defaults() {
+        let mut store = Store::try_with_defaults(default_limits()).unwrap();
+        let key_z = parse_key(b"z");
+        let resolved: &[Command] = store
+            .binding_for_routing(b"prefix", key_z)
+            .unwrap()
+            .resolved_commands();
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].name(), b"resize-pane");
+        assert_eq!(resolved, store.binding(b"prefix", key_z).unwrap().commands);
+
+        let key_q = parse_key(b"q");
+        let emacs_q = store.binding_for_routing(b"copy-mode", key_q).unwrap();
+        let vi_q = store.binding_for_routing(b"copy-mode-vi", key_q).unwrap();
+        assert_eq!(emacs_q, vi_q);
+
+        let raw_outcome = store.bind_key(BindRequest {
+            table: b"root",
+            key: b"F12",
+            note: None,
+            repeat: Repeat::No,
+            command: Some(b"display-message raw"),
+        });
+        assert_eq!(raw_outcome.result, Ok(()));
+        let raw = store
+            .binding_for_routing(b"root", parse_key(b"F12"))
+            .unwrap();
+        assert!(raw.resolved_commands().is_empty());
+        assert!(raw.shared_commands().is_none());
     }
 }

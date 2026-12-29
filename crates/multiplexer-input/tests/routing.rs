@@ -807,3 +807,118 @@ fn click_stage_miss_other_window_status_and_double_click_reeval() {
     assert_eq!(dc.vars.mouse_status_range, Some(MouseStatusRange::Right));
     assert!(dc.ignore_for_pane);
 }
+
+#[test]
+fn route_key_resolves_lazy_default_binding_commands() {
+    let store = Store::try_with_defaults(Limits {
+        tables: TABLES_MAX,
+        bindings_per_table: BINDINGS_PER_TABLE_MAX,
+        table_name_bytes: TABLE_NAME_BYTES_MAX,
+        note_bytes: NOTE_BYTES_MAX,
+        command_bytes: COMMAND_BYTES_MAX,
+        total_bytes: TOTAL_BYTES_MAX,
+    })
+    .expect("default key store fits within limits");
+    let mut ta = activity();
+    let opts = KeyOptions::tmux_defaults();
+    let ctx = KeyContext::for_pane(Some(0));
+
+    let prefix = route_key(
+        &RoutingState::new(),
+        &mut ta,
+        parse_key(b"C-b"),
+        100,
+        &ctx,
+        &opts,
+        &store,
+    )
+    .expect("route prefix");
+    assert_eq!(prefix.action, KeyAction::Drop);
+
+    let hit = route_key(
+        &prefix.state,
+        &mut ta,
+        parse_key(b"Tab"),
+        200,
+        &ctx,
+        &opts,
+        &store,
+    )
+    .expect("route default binding");
+    let KeyAction::RunBinding { binding, repeating } = hit.action else {
+        panic!("expected default binding");
+    };
+    assert!(!repeating);
+    assert!(binding.commands.is_empty());
+
+    let resolved = binding.resolved_commands();
+    assert_eq!(resolved.len(), 3);
+    assert_eq!(resolved[0].name(), b"new-pane");
+    assert_eq!(resolved[1].name(), b"move-pane");
+    assert_eq!(resolved[2].name(), b"switch-mode");
+
+    let shared = binding
+        .shared_commands()
+        .expect("default binding has shared commands");
+    assert_eq!(shared.as_ref(), resolved);
+
+    let second_prefix = route_key(
+        &hit.state,
+        &mut ta,
+        parse_key(b"C-b"),
+        300,
+        &ctx,
+        &opts,
+        &store,
+    )
+    .expect("route second prefix");
+    let cached = route_key(
+        &second_prefix.state,
+        &mut ta,
+        parse_key(b"Tab"),
+        400,
+        &ctx,
+        &opts,
+        &store,
+    )
+    .expect("route cached default binding");
+    let KeyAction::RunBinding {
+        binding: cached_binding,
+        ..
+    } = cached.action
+    else {
+        panic!("expected cached default binding");
+    };
+    assert_eq!(cached_binding.commands, resolved);
+    assert_eq!(cached_binding, binding);
+
+    let other_prefix = route_key(
+        &cached.state,
+        &mut ta,
+        parse_key(b"C-b"),
+        500,
+        &ctx,
+        &opts,
+        &store,
+    )
+    .expect("route third prefix");
+    let untouched = route_key(
+        &other_prefix.state,
+        &mut ta,
+        parse_key(b"c"),
+        600,
+        &ctx,
+        &opts,
+        &store,
+    )
+    .expect("route untouched default binding");
+    let KeyAction::RunBinding {
+        binding: untouched_binding,
+        ..
+    } = untouched.action
+    else {
+        panic!("expected untouched default binding");
+    };
+    assert!(untouched_binding.commands.is_empty());
+    assert_eq!(untouched_binding.command, b"new-window");
+}
