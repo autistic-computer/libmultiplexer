@@ -336,9 +336,12 @@ control mode, account lookups and the two reports.
   `mux_bytes` in C. Nothing assumes UTF-8 or a NUL at the end.
 - A completion must match its request's id and kind. One of the wrong kind gets an error reply in
   Rust and `MUX_ABSENT` in C, and the request stays waiting.
-- The engine tracks which control clients subscribed to a pane. The host encodes that pane's
-  output itself, with `multiplexer_control::write_output_line` or `write_extended_output_line`,
-  into a buffer it reuses. The encoder allocates nothing.
+- The engine tracks each control client's per-pane `%output` state (`refresh-client -A`
+  `off`/`on`/`pause`/`continue`, `no-output`, and `pause-after`). Call
+  `Engine::control_pane_output` (or `mux_read_control_pane_output` in C) before encoding a pane's
+  output with `multiplexer_control::write_output_line` (or `write_extended_output_line` when
+  `pause_after_ms` is set) into a buffer you reuse. The engine emits `%pause` and `%continue`
+  notifications for `refresh-client -A`; the encoder allocates nothing.
 - In C each `mux_engine` holds one buffer per kind of view: client, prompt, tree and switch. Read
   a view before building the next one of the same kind.
 - A C reader returns `MUX_TOO_SMALL` with the length it needs in `*len`. A view builder returns

@@ -1,9 +1,10 @@
 use multiplexer_engine::{
     ACCOUNT_NAME_BYTES_MAX, AccountIdQuery, AccountKind, Caller, ClientBytesKind, ClientExitReason,
-    ClientKind, ClientPeer, ClientViewBuffer, CompletionOutcome, CopyAction, Difference, Engine,
-    HOST_REPORT_BYTES_MAX, HostInfo, Input, JobOutputMode, KeyCode, KeyParse, Output,
-    PaneCaptureResult, PaneFactAnswer, PaneFactAnswerValue, PaneFactQueryKindRef, PaneFactQueryRef,
-    PaneModeKind, RedrawScope, ReplyKind, RequestKind, SERVER_ACL_ENTRIES_MAX, TerminalFeatures,
+    ClientKind, ClientPeer, ClientViewBuffer, CompletionOutcome, ControlPaneOutput, CopyAction,
+    Difference, Engine, HOST_REPORT_BYTES_MAX, HostInfo, Input, JobOutputMode, KeyCode, KeyParse,
+    Output, PaneCaptureResult, PaneFactAnswer, PaneFactAnswerValue, PaneFactQueryKindRef,
+    PaneFactQueryRef, PaneModeKind, RedrawScope, ReplyKind, RequestKind, SERVER_ACL_ENTRIES_MAX,
+    TerminalFeatures,
 };
 use multiplexer_sim::{
     AccountLookupRequest, ClientAction, PaneViewLine, PaneWrite, ResizedPane, Sim,
@@ -5828,4 +5829,472 @@ fn command_line_tmux_pane_picks_the_session_and_its_current_window() {
     let current: &[&[u8]] = &[b"display-message", b"-p", b"#{client_name}"];
     assert_eq!(run_in(&mut sim, None, current), vec!["cz"]);
     assert_eq!(run_in(&mut sim, Some(b"%2"), current), vec!["ca"]);
+}
+
+#[test]
+fn control_pane_output_tracks_off_on_pause_continue_flags_and_session() {
+    let mut sim = Sim::try_new(test_limits()).unwrap();
+    let _ = sim.run_strs(&["new-session", "-d", "-s", "s0", "-n", "w0", "cat", "-"]);
+    let _ = sim.run_strs(&["new-session", "-d", "-s", "s1", "-n", "w1", "cat", "-"]);
+    let term = connect_client(
+        &mut sim,
+        b"term",
+        ClientKind::Terminal,
+        Some(SessionId::new(0)),
+        80,
+        24,
+    );
+    let ctrl = connect_client(
+        &mut sim,
+        b"ctrl",
+        ClientKind::Control,
+        Some(SessionId::new(0)),
+        80,
+        24,
+    );
+    let p0 = PaneId::new(0);
+    let p1 = PaneId::new(1);
+
+    assert_eq!(
+        sim.engine().control_pane_output(ClientId::new(99), p0),
+        None
+    );
+    assert_eq!(sim.engine().control_pane_output(term, p0), None);
+    assert_eq!(
+        sim.engine().control_pane_output(ctrl, PaneId::new(99)),
+        None
+    );
+
+    let initial = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert_eq!(
+        initial,
+        ControlPaneOutput {
+            in_session: true,
+            client_suppressed: false,
+            off: false,
+            paused: false,
+            pause_after_ms: None,
+        }
+    );
+    assert!(initial.should_write());
+
+    let other_session = sim.engine().control_pane_output(ctrl, p1).unwrap();
+    assert_eq!(
+        other_session,
+        ControlPaneOutput {
+            in_session: false,
+            client_suppressed: false,
+            off: false,
+            paused: false,
+            pause_after_ms: None,
+        }
+    );
+    assert!(!other_session.should_write());
+
+    let _ = sim.run_list(&[b"refresh-client", b"-t", b"ctrl", b"-A", b"%0:off"]);
+    let off = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert!(off.off);
+    assert!(!off.paused);
+    assert!(!off.should_write());
+
+    let paused = sim.run_list(&[b"refresh-client", b"-t", b"ctrl", b"-A", b"%0:pause"]);
+    assert_eq!(control_lines(&paused, ctrl), vec![b"%pause %0".to_vec()]);
+    let off_and_paused = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert!(off_and_paused.off);
+    assert!(off_and_paused.paused);
+    assert!(!off_and_paused.should_write());
+
+    let _ = sim.run_list(&[b"refresh-client", b"-t", b"ctrl", b"-A", b"%0:on"]);
+    let still_paused = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert!(!still_paused.off);
+    assert!(still_paused.paused);
+    assert!(!still_paused.should_write());
+
+    let resumed = sim.run_list(&[b"refresh-client", b"-t", b"ctrl", b"-A", b"%0:continue"]);
+    assert_eq!(
+        control_lines(&resumed, ctrl),
+        vec![b"%continue %0".to_vec()]
+    );
+    let active = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert!(!active.off);
+    assert!(!active.paused);
+    assert!(active.should_write());
+
+    let _ = sim.run_list(&[
+        b"refresh-client",
+        b"-t",
+        b"ctrl",
+        b"-A",
+        b"%0:pause",
+        b"-A",
+        b"%0:off",
+    ]);
+    let cont_while_off = sim.run_list(&[b"refresh-client", b"-t", b"ctrl", b"-A", b"%0:continue"]);
+    assert_eq!(
+        control_lines(&cont_while_off, ctrl),
+        vec![b"%continue %0".to_vec()]
+    );
+    let still_off = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert!(still_off.off);
+    assert!(!still_off.paused);
+    assert!(!still_off.should_write());
+
+    let _ = sim.run_list(&[b"refresh-client", b"-t", b"ctrl", b"-f", b"no-output"]);
+    let no_output = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert_eq!(
+        no_output,
+        ControlPaneOutput {
+            in_session: true,
+            client_suppressed: true,
+            off: false,
+            paused: false,
+            pause_after_ms: None,
+        }
+    );
+    assert!(!no_output.should_write());
+
+    let _ = sim.run_list(&[
+        b"refresh-client",
+        b"-t",
+        b"ctrl",
+        b"-f",
+        b"!no-output,pause-after=5",
+    ]);
+    let pause_after = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert_eq!(
+        pause_after,
+        ControlPaneOutput {
+            in_session: true,
+            client_suppressed: false,
+            off: false,
+            paused: false,
+            pause_after_ms: Some(5_000),
+        }
+    );
+    assert!(pause_after.should_write());
+
+    let _ = sim.run_list(&[b"refresh-client", b"-t", b"ctrl", b"-f", b"pause-after"]);
+    assert_eq!(
+        sim.engine()
+            .control_pane_output(ctrl, p0)
+            .unwrap()
+            .pause_after_ms,
+        Some(0)
+    );
+
+    let _ = sim.run_list(&[b"refresh-client", b"-t", b"ctrl", b"-f", b"!pause-after"]);
+    assert_eq!(
+        sim.engine()
+            .control_pane_output(ctrl, p0)
+            .unwrap()
+            .pause_after_ms,
+        None
+    );
+
+    let _ = sim.run_strs(&["link-window", "-d", "-s", "s1:0", "-t", "s0:1"]);
+    assert!(
+        sim.engine()
+            .control_pane_output(ctrl, p1)
+            .unwrap()
+            .should_write()
+    );
+
+    let _ = sim.run_list(&[b"suspend-client", b"-t", b"ctrl"]);
+    let suspended = sim.engine().control_pane_output(ctrl, p0).unwrap();
+    assert!(suspended.client_suppressed);
+    assert!(!suspended.should_write());
+
+    let _ = sim.submit_input(Input::ClientResumed { client: ctrl });
+    assert!(
+        sim.engine()
+            .control_pane_output(ctrl, p0)
+            .unwrap()
+            .should_write()
+    );
+}
+
+#[test]
+fn command_line_tmux_pane_targets_hooks_when_target_is_killed_or_missing() {
+    let mut sim = Sim::try_new(test_limits()).unwrap();
+    let _ = sim.run_strs(&["new-session", "-d", "-s", "alpha", "-n", "wa", "cat", "-"]);
+    sim.advance_ms(10);
+    let _ = sim.run_strs(&["new-session", "-d", "-s", "beta", "-n", "wb", "cat", "-"]);
+    sim.advance_ms(10);
+    let _ = sim.run_strs(&["new-session", "-d", "-s", "gamma", "-n", "wg", "cat", "-"]);
+
+    let _ = sim.run_strs(&[
+        "set-hook",
+        "-t",
+        "alpha",
+        "after-kill-pane",
+        "set-option -gF @fired-alpha 'alpha:#{session_name}:#{hook_session_name}:#{pane_id}'",
+    ]);
+    let _ = sim.run_strs(&[
+        "set-hook",
+        "-t",
+        "gamma",
+        "after-kill-pane",
+        "set-option -gF @fired-gamma 'gamma:#{session_name}:#{hook_session_name}:#{pane_id}'",
+    ]);
+    let _ = sim.run_strs(&[
+        "set-hook",
+        "-t",
+        "alpha",
+        "command-error",
+        "set-option -gF @err-alpha 'alpha:#{session_name}:#{hook_session_name}'",
+    ]);
+    let _ = sim.run_strs(&[
+        "set-hook",
+        "-t",
+        "gamma",
+        "command-error",
+        "set-option -gF @err-gamma 'gamma:#{session_name}:#{hook_session_name}'",
+    ]);
+
+    let env = [(b"TMUX_PANE".as_slice(), b"%0".as_slice())];
+    let caller = Caller {
+        environment: &env,
+        ..Caller::empty()
+    };
+    let kill = sim.run_list_as(None, caller, &[b"kill-pane", b"-t", b"%1"]);
+    assert_eq!(kill.replies[0].kind, ReplyKind::Ok { lines: Vec::new() });
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@fired-alpha"])
+            .reply
+            .kind,
+        ReplyKind::Ok {
+            lines: vec![b"alpha:alpha::%0".to_vec()],
+        }
+    );
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@fired-gamma"])
+            .reply
+            .kind,
+        ReplyKind::Ok { lines: Vec::new() }
+    );
+
+    let err = sim.run_list_as(None, caller, &[b"select-pane", b"-t", b"%999"]);
+    assert!(matches!(err.replies[0].kind, ReplyKind::Error { .. }));
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@err-alpha"])
+            .reply
+            .kind,
+        ReplyKind::Ok {
+            lines: vec![b"alpha:alpha:".to_vec()],
+        }
+    );
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@err-gamma"])
+            .reply
+            .kind,
+        ReplyKind::Ok { lines: Vec::new() }
+    );
+}
+
+#[test]
+fn unattached_control_client_resolves_targets_from_tmux_pane_and_tty() {
+    let mut sim = Sim::try_new(test_limits()).unwrap();
+    let _ = sim.run_strs(&["new-session", "-d", "-s", "alpha", "-n", "wa", "cat", "-"]);
+    sim.advance_ms(10);
+    let _ = sim.run_strs(&["new-session", "-d", "-s", "beta", "-n", "wb", "cat", "-"]);
+    sim.advance_ms(10);
+    let _ = sim.run_strs(&["new-session", "-d", "-s", "gamma", "-n", "wg", "cat", "-"]);
+
+    let empty_tty_ctrl = match sim
+        .submit_input(Input::ClientConnected {
+            name: b"pipe-ctrl",
+            tty: b"",
+            kind: ClientKind::Control,
+            session: None,
+            width: 80,
+            height: 24,
+            features: TerminalFeatures::UTF8,
+            peer: ClientPeer::ServerOwner,
+        })
+        .replies
+        .first()
+        .map(|r| &r.kind)
+    {
+        Some(ReplyKind::ClientConnected { client }) => *client,
+        other => panic!("expected ClientConnected, got {other:?}"),
+    };
+    let default_sess = sim.run_list_as(
+        Some(empty_tty_ctrl),
+        Caller::empty(),
+        &[b"display-message", b"-p", b"#{session_name}"],
+    );
+    assert_eq!(
+        default_sess.replies[0].kind,
+        ReplyKind::Ok {
+            lines: vec![b"gamma".to_vec()],
+        }
+    );
+
+    let alpha_env = [(b"TMUX_PANE".as_slice(), b"%0".as_slice())];
+    let with_tmux_pane = sim.run_list_as(
+        Some(empty_tty_ctrl),
+        Caller {
+            environment: &alpha_env,
+            ..Caller::empty()
+        },
+        &[b"display-message", b"-p", b"#{session_name}"],
+    );
+    assert_eq!(
+        with_tmux_pane.replies[0].kind,
+        ReplyKind::Ok {
+            lines: vec![b"alpha".to_vec()],
+        }
+    );
+
+    let persisted = sim.run_list_as(
+        Some(empty_tty_ctrl),
+        Caller::empty(),
+        &[b"display-message", b"-p", b"#{session_name}"],
+    );
+    assert_eq!(
+        persisted.replies[0].kind,
+        ReplyKind::Ok {
+            lines: vec![b"alpha".to_vec()],
+        }
+    );
+
+    let _ = sim.set_pane_tty(PaneId::new(1), b"/dev/pts/11");
+    let tty_ctrl = match sim
+        .submit_input(Input::ClientConnected {
+            name: b"tty-ctrl",
+            tty: b"/dev/pts/11",
+            kind: ClientKind::Control,
+            session: None,
+            width: 80,
+            height: 24,
+            features: TerminalFeatures::UTF8,
+            peer: ClientPeer::ServerOwner,
+        })
+        .replies
+        .first()
+        .map(|r| &r.kind)
+    {
+        Some(ReplyKind::ClientConnected { client }) => *client,
+        other => panic!("expected ClientConnected, got {other:?}"),
+    };
+    let by_tty = sim.run_list_as(
+        Some(tty_ctrl),
+        Caller {
+            environment: &alpha_env,
+            ..Caller::empty()
+        },
+        &[b"display-message", b"-p", b"#{session_name}"],
+    );
+    assert_eq!(
+        by_tty.replies[0].kind,
+        ReplyKind::Ok {
+            lines: vec![b"beta".to_vec()],
+        }
+    );
+
+    let nested_env = [(b"TMUX".as_slice(), b"/tmp/tmux.sock,123,0".as_slice())];
+    let nested = sim.run_list_as(
+        Some(tty_ctrl),
+        Caller {
+            environment: &nested_env,
+            ..Caller::empty()
+        },
+        &[b"attach-session", b"-t", b"gamma"],
+    );
+    assert_eq!(
+        nested.replies[0].kind,
+        ReplyKind::Error {
+            message: b"sessions should be nested with care, unset $TMUX to force".to_vec(),
+        }
+    );
+
+    let _ = sim.run_list_as(
+        Some(empty_tty_ctrl),
+        Caller::empty(),
+        &[b"attach-session", b"-t", b"gamma"],
+    );
+    let attached = sim.run_list_as(
+        Some(empty_tty_ctrl),
+        Caller {
+            environment: &alpha_env,
+            ..Caller::empty()
+        },
+        &[b"display-message", b"-p", b"#{session_name}"],
+    );
+    assert_eq!(
+        attached.replies[0].kind,
+        ReplyKind::Ok {
+            lines: vec![b"gamma".to_vec()],
+        }
+    );
+}
+
+#[test]
+fn control_client_interleaves_notifications_and_queued_replies_around_waits() {
+    let mut sim = Sim::try_new(test_limits()).unwrap();
+    let _ = sim.run_strs(&[
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "w0",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        "cat",
+        "-",
+    ]);
+    let ctrl = connect_client(
+        &mut sim,
+        b"ctrl",
+        ClientKind::Control,
+        Some(SessionId::new(0)),
+        80,
+        24,
+    );
+
+    let mut transcript = Vec::new();
+    let before_cmd = sim.engine().command_cursor();
+    let wait_step = sim.run_text_as(
+        Some(ctrl),
+        Caller::empty(),
+        b"wait-for ch\ndisplay-message -p 'after-wait'",
+    );
+    let display_cmd = before_cmd + 1;
+    assert_eq!(sim.engine().command_cursor(), before_cmd + 2);
+    transcript.extend(guard_kinds(control_lines(&wait_step, ctrl)));
+    assert_eq!(text_lines(transcript.clone()), vec!["%begin", "%end"]);
+
+    let rename_step = sim.run_list(&[b"rename-window", b"-t", b"main:0", b"renamed-during-wait"]);
+    transcript.extend(guard_kinds(control_lines(&rename_step, ctrl)));
+    let split_step = sim.run_list(&[b"split-window", b"-t", b"main:0", b"cat", b"-"]);
+    transcript.extend(guard_kinds(control_lines(&split_step, ctrl)));
+
+    let release = sim.run_list(&[b"wait-for", b"-S", b"ch"]);
+    let display_reply = release
+        .replies
+        .iter()
+        .find(|reply| reply.command.map(multiplexer_engine::CommandId::raw) == Some(display_cmd))
+        .expect("display-message reply arrives when wait-for wakes");
+    assert_eq!(
+        display_reply.kind,
+        ReplyKind::Ok {
+            lines: vec![b"after-wait".to_vec()],
+        }
+    );
+    transcript.extend(guard_kinds(control_lines(&release, ctrl)));
+    assert_eq!(
+        text_lines(transcript),
+        vec![
+            "%begin",
+            "%end",
+            "%window-renamed @0 renamed-during-wait",
+            "%window-pane-changed @0 %1",
+            "%layout-change @0 c195,80x24,0,0[80x12,0,0,0,80x11,0,13,1] c195,80x24,0,0[80x12,0,0,0,80x11,0,13,1] *",
+            "%begin",
+            "%end",
+        ]
+    );
 }

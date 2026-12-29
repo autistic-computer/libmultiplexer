@@ -10032,3 +10032,131 @@ fn advance_editor_read_and_apply(
     assert_eq!(final_snap.waiting_text, None);
     assert_eq!(final_snap.default_shell, b"/bin/ksh");
 }
+
+#[test]
+fn choose_tree_tag_key_keeps_cursor_for_send_keys_and_advances_for_client_key() {
+    let (mut sim, client) = setup_alpha_session_utc();
+    let _ = sim.run_strs(&["new-window", "-d", "-t", "alpha", "-n", "w1", "cat", "-"]);
+    let _ = sim.run_strs(&["new-window", "-d", "-t", "alpha", "-n", "w2", "cat", "-"]);
+    let pane = PaneId::new(0);
+
+    let _ = run_client_strs(&mut sim, client, &["choose-tree", "-w"]);
+    assert_eq!(
+        sim.engine()
+            .pane_tree_snapshot(pane, 80, 23)
+            .unwrap()
+            .current,
+        Some(1)
+    );
+    let _ = sim.run_strs(&["send-keys", "-t", "alpha:0.0", "t"]);
+    let after_send_keys = sim.engine().pane_tree_snapshot(pane, 80, 23).unwrap();
+    assert_eq!(after_send_keys.tagged_count, 1);
+    assert_eq!(after_send_keys.current, Some(1));
+    let _ = sim.run_list(&[b"send-keys", b"-t", b"alpha:0.0", b"Enter"]);
+    assert_eq!(
+        sim.run_strs(&["display-message", "-p", "-t", "alpha", "#{window_name}"])
+            .reply
+            .kind,
+        ReplyKind::Ok {
+            lines: vec![b"win0".to_vec()],
+        }
+    );
+
+    let _ = run_client_strs(&mut sim, client, &["choose-tree", "-w"]);
+    let _ = send_keys(&mut sim, client, &[b"t"]);
+    let after_client_key = sim.engine().pane_tree_snapshot(pane, 80, 23).unwrap();
+    assert_eq!(after_client_key.tagged_count, 1);
+    assert_eq!(after_client_key.current, Some(2));
+    let _ = send_keys(&mut sim, client, &[b"Enter"]);
+    assert_eq!(
+        sim.run_strs(&["display-message", "-p", "-t", "alpha", "#{window_name}"])
+            .reply
+            .kind,
+        ReplyKind::Ok {
+            lines: vec![b"w1".to_vec()],
+        }
+    );
+
+    let _ = sim.run_strs(&["select-window", "-t", "alpha:0"]);
+    let _ = run_client_strs(&mut sim, client, &["choose-tree", "-w"]);
+    let _ = sim.run_list(&[b"send-keys", b"-K", b"-t", b"alpha:0.0", b"t"]);
+    let after_send_keys_k = sim.engine().pane_tree_snapshot(pane, 80, 23).unwrap();
+    assert_eq!(after_send_keys_k.tagged_count, 1);
+    assert_eq!(after_send_keys_k.current, Some(2));
+    let _ = sim.run_list(&[b"send-keys", b"-K", b"-t", b"alpha:0.0", b"Enter"]);
+    assert_eq!(
+        sim.run_strs(&["display-message", "-p", "-t", "alpha", "#{window_name}"])
+            .reply
+            .kind,
+        ReplyKind::Ok {
+            lines: vec![b"w1".to_vec()],
+        }
+    );
+}
+
+#[test]
+fn queued_terminal_key_batches_reach_waiting_prompt_and_run_trailing_keys() {
+    let (mut sim, client) = setup_alpha_session_utc();
+    let _ = sim.run_strs(&["bind-key", "-n", "F9", "set-option -g @after-f9 yes"]);
+    let _ = sim.run_strs(&[
+        "bind-key",
+        "-n",
+        "F8",
+        "command-prompt -N -p num \"set-option -g @num '%%'\"",
+    ]);
+    let _ = sim.run_strs(&[
+        "bind-key",
+        "-n",
+        "F7",
+        "command-prompt -1 -p k \"set-option -g @k1 '%%'\"",
+    ]);
+
+    let _ = sim.run_list_as(Some(client), Caller::empty(), &[b"wait-for", b"gate1"]);
+    let _ = send_keys(&mut sim, client, &[b"C-b", b":"]);
+    type_ascii(&mut sim, client, b"set-option -g @batch1 yes");
+    let _ = send_keys(&mut sim, client, &[b"Enter"]);
+    let _ = sim.run_list(&[b"wait-for", b"-S", b"gate1"]);
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@batch1"]).reply.kind,
+        ReplyKind::Ok {
+            lines: vec![b"yes".to_vec()],
+        }
+    );
+
+    let _ = sim.run_list_as(Some(client), Caller::empty(), &[b"wait-for", b"gate2"]);
+    let _ = send_keys(&mut sim, client, &[b"F8", b"4", b"2", b"F9"]);
+    let _ = sim.run_list(&[b"wait-for", b"-S", b"gate2"]);
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@num"]).reply.kind,
+        ReplyKind::Ok {
+            lines: vec![b"42".to_vec()],
+        }
+    );
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@after-f9"])
+            .reply
+            .kind,
+        ReplyKind::Ok {
+            lines: vec![b"yes".to_vec()],
+        }
+    );
+
+    let _ = sim.run_strs(&["set-option", "-gu", "@after-f9"]);
+    let _ = sim.run_list_as(Some(client), Caller::empty(), &[b"wait-for", b"gate3"]);
+    let _ = send_keys(&mut sim, client, &[b"F7", b"q", b"F9"]);
+    let _ = sim.run_list(&[b"wait-for", b"-S", b"gate3"]);
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@k1"]).reply.kind,
+        ReplyKind::Ok {
+            lines: vec![b"q".to_vec()],
+        }
+    );
+    assert_eq!(
+        sim.run_strs(&["show-option", "-gqv", "@after-f9"])
+            .reply
+            .kind,
+        ReplyKind::Ok {
+            lines: vec![b"yes".to_vec()],
+        }
+    );
+}

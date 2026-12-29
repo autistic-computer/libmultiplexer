@@ -1057,6 +1057,13 @@ fn refresh_client_pane_states(ctx: &mut CommandContext<'_>, tc: ClientId) -> Com
     CommandResult::Done
 }
 
+fn parse_pane_state_spec(raw: &[u8]) -> Option<(PaneId, &[u8])> {
+    let rest = raw.strip_prefix(b"%")?;
+    let colon = rest.iter().position(|&b| b == b':')?;
+    let pane_num = parse_u32_exact(&rest[..colon])?;
+    Some((PaneId::new(pane_num), &rest[colon + 1..]))
+}
+
 fn apply_pane_state_spec(
     stores: &mut crate::stores::Stores,
     output: &mut crate::io::Output,
@@ -1064,20 +1071,12 @@ fn apply_pane_state_spec(
     tc: ClientId,
     raw: &[u8],
 ) -> Result<(), CommandResult> {
-    let Some(rest) = raw.strip_prefix(b"%") else {
+    let Some((pane, action)) = parse_pane_state_spec(raw) else {
         return Ok(());
     };
-    let Some(colon) = rest.iter().position(|&b| b == b':') else {
-        return Ok(());
-    };
-    let Some(pane_num) = parse_u32_exact(&rest[..colon]) else {
-        return Ok(());
-    };
-    let pane = PaneId::new(pane_num);
     if stores.state.pane(pane).is_none() {
         return Ok(());
     }
-    let action = &rest[colon + 1..];
     let Some(cs) = stores.client_store.get_mut(tc) else {
         return Ok(());
     };
@@ -1085,6 +1084,9 @@ fn apply_pane_state_spec(
         b"on" => {
             if let Some(entry) = cs.pane_state_mut(pane) {
                 entry.off = false;
+                if !entry.paused {
+                    cs.remove_pane_state(pane);
+                }
             }
         }
         b"off" => match cs.ensure_pane_state(pane) {
@@ -1119,6 +1121,12 @@ fn apply_pane_state_spec(
                 entry.paused = false;
                 prev
             });
+            if cs
+                .pane_state(pane)
+                .is_some_and(|entry| !entry.off && !entry.paused)
+            {
+                cs.remove_pane_state(pane);
+            }
             if was_paused {
                 let note = Notification::Continue {
                     pane: CtrlPaneId::new(pane.raw()),

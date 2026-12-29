@@ -6,13 +6,13 @@
 use std::{alloc::System, ptr, sync::Mutex};
 
 use multiplexer_ffi::{
-    MuxBytes, MuxCaller, MuxClientConnect, MuxClientDetails, MuxClientView, MuxEngine, MuxLimits,
-    MuxOutputCounters, MuxPaneClockSettings, MuxPaneCopySettings, MuxPaneFact, MuxPaneFactAnswer,
-    MuxPaneFactQuery, MuxPaneFacts, MuxPaneMode, MuxPromptView, MuxReply, MuxRequest,
-    MuxRequestHeadroom, MuxSessionInfo, MuxStartup, MuxSwitchView, MuxSwitchViewRow,
-    MuxTreePreviewSlot, MuxTreeView, MuxTreeViewRow, MuxViewDisplayPaneEntry, MuxViewDisplayPanes,
-    MuxViewMenu, MuxViewMenuRow, MuxViewPane, MuxViewPaneStatus, MuxViewPopup, MuxViewRange,
-    MuxViewRun, MuxViewSpan, MuxViewStatusLine, mux_build_client_prompt_view,
+    MuxBytes, MuxCaller, MuxClientConnect, MuxClientDetails, MuxClientView, MuxControlPaneOutput,
+    MuxEngine, MuxLimits, MuxOutputCounters, MuxPaneClockSettings, MuxPaneCopySettings,
+    MuxPaneFact, MuxPaneFactAnswer, MuxPaneFactQuery, MuxPaneFacts, MuxPaneMode, MuxPromptView,
+    MuxReply, MuxRequest, MuxRequestHeadroom, MuxSessionInfo, MuxStartup, MuxSwitchView,
+    MuxSwitchViewRow, MuxTreePreviewSlot, MuxTreeView, MuxTreeViewRow, MuxViewDisplayPaneEntry,
+    MuxViewDisplayPanes, MuxViewMenu, MuxViewMenuRow, MuxViewPane, MuxViewPaneStatus, MuxViewPopup,
+    MuxViewRange, MuxViewRun, MuxViewSpan, MuxViewStatusLine, mux_build_client_prompt_view,
     mux_build_client_view, mux_build_client_view_with_facts, mux_build_pane_prompt_view,
     mux_build_pane_switch_view, mux_build_pane_tree_view, mux_build_pane_tree_view_with_facts,
     mux_complete_popup_opened, mux_complete_started, mux_engine_create_with_startup,
@@ -20,16 +20,17 @@ use multiplexer_ffi::{
     mux_prompt_view_ranges, mux_prompt_view_rendered, mux_prompt_view_span_links,
     mux_prompt_view_span_text, mux_prompt_view_spans, mux_prompt_view_text,
     mux_read_client_details, mux_read_client_key_table, mux_read_client_message,
-    mux_read_client_name, mux_read_client_tty, mux_read_output_counters,
-    mux_read_pane_clock_settings, mux_read_pane_copy_bytes, mux_read_pane_copy_settings,
-    mux_read_pane_fact_bytes, mux_read_pane_facts, mux_read_pane_mode, mux_read_pane_start_command,
-    mux_read_pane_tabs, mux_read_request_headroom, mux_read_session_group, mux_read_session_info,
-    mux_read_session_name, mux_read_window_name, mux_submit_client_connect, mux_submit_command,
-    mux_submit_key, mux_submit_pane_fact, mux_switch_view_filter, mux_switch_view_row_links,
-    mux_switch_view_row_ranges, mux_switch_view_row_spans, mux_switch_view_row_text,
-    mux_switch_view_rows, mux_tree_view_filter, mux_tree_view_help_line_links,
-    mux_tree_view_help_line_ranges, mux_tree_view_help_line_spans, mux_tree_view_help_line_text,
-    mux_tree_view_help_lines, mux_tree_view_missing_facts, mux_tree_view_preview_line_links,
+    mux_read_client_name, mux_read_client_tty, mux_read_control_pane_output,
+    mux_read_output_counters, mux_read_pane_clock_settings, mux_read_pane_copy_bytes,
+    mux_read_pane_copy_settings, mux_read_pane_fact_bytes, mux_read_pane_facts, mux_read_pane_mode,
+    mux_read_pane_start_command, mux_read_pane_tabs, mux_read_request_headroom,
+    mux_read_session_group, mux_read_session_info, mux_read_session_name, mux_read_window_name,
+    mux_submit_client_connect, mux_submit_command, mux_submit_key, mux_submit_pane_fact,
+    mux_switch_view_filter, mux_switch_view_row_links, mux_switch_view_row_ranges,
+    mux_switch_view_row_spans, mux_switch_view_row_text, mux_switch_view_rows,
+    mux_tree_view_filter, mux_tree_view_help_line_links, mux_tree_view_help_line_ranges,
+    mux_tree_view_help_line_spans, mux_tree_view_help_line_text, mux_tree_view_help_lines,
+    mux_tree_view_missing_facts, mux_tree_view_preview_line_links,
     mux_tree_view_preview_line_ranges, mux_tree_view_preview_line_spans,
     mux_tree_view_preview_line_text, mux_tree_view_preview_lines,
     mux_tree_view_preview_slot_label_links, mux_tree_view_preview_slot_label_ranges,
@@ -63,6 +64,7 @@ const MUX_ABSENT: i32 = 1;
 const MUX_TOO_SMALL: i32 = -4;
 const MUX_NEED_FACTS: i32 = -201;
 const MUX_CLIENT_TERMINAL: u32 = 1;
+const MUX_CLIENT_CONTROL: u32 = 2;
 const MUX_CLIENT_PEER_SERVER_OWNER: u32 = 1;
 const MUX_REQUEST_START_PANE: u32 = 1;
 const MUX_REQUEST_COPY_MODE_ACTION: u32 = 17;
@@ -295,6 +297,36 @@ impl Rig {
                 len: 0,
             },
             kind: MUX_CLIENT_TERMINAL,
+            has_session: 1,
+            session_id: 0,
+            width: 100,
+            height: 45,
+            features: 1,
+            peer_kind: MUX_CLIENT_PEER_SERVER_OWNER,
+            peer_uid: 0,
+            has_peer_gid: 0,
+            peer_gid: 0,
+            has_peer_user: 0,
+            pad: 0,
+        };
+        // SAFETY: `self.c` is live.
+        assert_eq!(
+            unsafe { mux_submit_client_connect(self.c, self.now_ms, &raw const spec) },
+            MUX_OK
+        );
+        self.drain();
+    }
+
+    fn connect_control(&mut self) {
+        self.now_ms += 10;
+        let spec = MuxClientConnect {
+            name: mux_bytes(b"ctrl1"),
+            tty: mux_bytes(b"/dev/pts/1"),
+            peer_user: MuxBytes {
+                data: ptr::null(),
+                len: 0,
+            },
+            kind: MUX_CLIENT_CONTROL,
             has_session: 1,
             session_id: 0,
             width: 100,
@@ -729,6 +761,7 @@ fn warm_ffi_mode_views_and_readers_allocate_nothing() {
         &[b"new-session", b"-d", b"-s", b"grp", b"-t", b"work"],
     );
     rig.connect();
+    rig.connect_control();
     rig.cmd(None, &[b"split-window", b"-h"]);
     rig.cmd(
         None,
@@ -766,6 +799,7 @@ fn warm_ffi_mode_views_and_readers_allocate_nothing() {
 
     let mut sinfo = MuxSessionInfo::default();
     let mut cdet = MuxClientDetails::default();
+    let mut cpo = MuxControlPaneOutput::default();
     let mut pfacts = MuxPaneFacts::default();
     let mut pmode = MuxPaneMode::default();
     let mut pclock = MuxPaneClockSettings::default();
@@ -820,6 +854,10 @@ fn warm_ffi_mode_views_and_readers_allocate_nothing() {
             );
             assert_eq!(
                 mux_read_client_message(rig.c, 0, bytes.as_mut_ptr(), bytes.len(), &raw mut len),
+                MUX_OK
+            );
+            assert_eq!(
+                mux_read_control_pane_output(rig.c, 1, 0, &raw mut cpo),
                 MUX_OK
             );
             assert_eq!(mux_read_pane_facts(rig.c, 0, &raw mut pfacts), MUX_OK);

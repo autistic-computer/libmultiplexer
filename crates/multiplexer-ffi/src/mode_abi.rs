@@ -2,11 +2,11 @@ use std::mem::offset_of;
 
 use multiplexer_engine::{
     AlternateScreen, CellStyle, ClientDetails, ClientFlags, ClientKind, ClientTheme,
-    ClockModeStyle, CursorShape, PaneClockSettings, PaneColours, PaneCopySettingsView, PaneCursor,
-    PaneExitStatus, PaneHistory, PaneMeta, PaneModeInfo, PaneOutput, PaneProgressBar,
-    PaneScrollRegion, PaneTerminalModes, ProgressBarState, PromptViewBuffer, SessionDetails,
-    StatusDrawBuffer, SwitchViewBuffer, SwitchViewRow, TreePreviewKind, TreePreviewSlot,
-    TreeViewBuffer, TreeViewRow,
+    ClockModeStyle, ControlPaneOutput, CursorShape, PaneClockSettings, PaneColours,
+    PaneCopySettingsView, PaneCursor, PaneExitStatus, PaneHistory, PaneMeta, PaneModeInfo,
+    PaneOutput, PaneProgressBar, PaneScrollRegion, PaneTerminalModes, ProgressBarState,
+    PromptViewBuffer, SessionDetails, StatusDrawBuffer, SwitchViewBuffer, SwitchViewRow,
+    TreePreviewKind, TreePreviewSlot, TreeViewBuffer, TreeViewRow,
 };
 use multiplexer_modes::{
     prompt::{PromptFlags, PromptMode, PromptType},
@@ -85,6 +85,13 @@ pub(crate) const CLIENT_OVERLAY_MENU: u32 = 1 << 0;
 pub(crate) const CLIENT_OVERLAY_POPUP: u32 = 1 << 1;
 pub(crate) const CLIENT_OVERLAY_PROMPT: u32 = 1 << 2;
 pub(crate) const CLIENT_OVERLAY_MESSAGE: u32 = 1 << 3;
+
+pub(crate) const CONTROL_PANE_SHOULD_WRITE: u32 = 1 << 0;
+pub(crate) const CONTROL_PANE_IN_SESSION: u32 = 1 << 1;
+pub(crate) const CONTROL_PANE_CLIENT_SUPPRESSED: u32 = 1 << 2;
+pub(crate) const CONTROL_PANE_OFF: u32 = 1 << 3;
+pub(crate) const CONTROL_PANE_PAUSED: u32 = 1 << 4;
+pub(crate) const CONTROL_PANE_HAS_PAUSE_AFTER: u32 = 1 << 5;
 
 pub(crate) const PANE_FACT_FLAG_HAS_CURSOR_CHAR: u32 = 1 << 0;
 pub(crate) const PANE_FACT_FLAG_HAS_SCROLL_REGION: u32 = 1 << 1;
@@ -445,6 +452,34 @@ const _: () = {
     assert_field_type::<MuxClientDetails, _, i64>(|s| &raw const s.created_sec);
     assert_field_type::<MuxClientDetails, _, i64>(|s| &raw const s.activity_sec);
     assert_field_type::<MuxClientDetails, _, i64>(|s| &raw const s.activity_usec);
+};
+
+/// Control-mode `%output` state for one client and one pane, read by
+/// [`mux_read_control_pane_output`].
+///
+/// `flags` is a bitmask of `MUX_CONTROL_PANE_*` bits. `pause_after_ms` holds
+/// the client's `pause-after` threshold in milliseconds when
+/// `MUX_CONTROL_PANE_HAS_PAUSE_AFTER` is set, or `0` otherwise.
+///
+/// [`mux_read_control_pane_output`]: crate::mux_read_control_pane_output
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct MuxControlPaneOutput {
+    /// Bitmask of `MUX_CONTROL_PANE_*` flags.
+    pub flags: u32,
+    /// `pause-after` threshold in milliseconds when
+    /// `MUX_CONTROL_PANE_HAS_PAUSE_AFTER` is set; `0` otherwise.
+    pub pause_after_ms: u32,
+}
+
+const _: () = {
+    assert!(size_of::<MuxControlPaneOutput>() == 8);
+    assert!(size_of::<MuxControlPaneOutput>() == size_of::<u32>() * 2);
+    assert!(align_of::<MuxControlPaneOutput>() == 4);
+    assert!(offset_of!(MuxControlPaneOutput, flags) == 0);
+    assert!(offset_of!(MuxControlPaneOutput, pause_after_ms) == 4);
+    assert_field_type::<MuxControlPaneOutput, _, u32>(|s| &raw const s.flags);
+    assert_field_type::<MuxControlPaneOutput, _, u32>(|s| &raw const s.pause_after_ms);
 };
 
 /// Stored pane metadata and terminal facts read by [`mux_read_pane_facts`].
@@ -1361,6 +1396,36 @@ pub(crate) fn encode_client_details(
         activity_sec: details.activity_sec,
         activity_usec: details.activity_usec,
     })
+}
+
+pub(crate) const fn encode_control_pane_output(state: ControlPaneOutput) -> MuxControlPaneOutput {
+    let mut flags = 0_u32;
+    if state.should_write() {
+        flags |= CONTROL_PANE_SHOULD_WRITE;
+    }
+    if state.in_session {
+        flags |= CONTROL_PANE_IN_SESSION;
+    }
+    if state.client_suppressed {
+        flags |= CONTROL_PANE_CLIENT_SUPPRESSED;
+    }
+    if state.off {
+        flags |= CONTROL_PANE_OFF;
+    }
+    if state.paused {
+        flags |= CONTROL_PANE_PAUSED;
+    }
+    let pause_after_ms = match state.pause_after_ms {
+        Some(ms) => {
+            flags |= CONTROL_PANE_HAS_PAUSE_AFTER;
+            ms
+        }
+        None => 0,
+    };
+    MuxControlPaneOutput {
+        flags,
+        pause_after_ms,
+    }
 }
 
 const fn encode_pane_key_modes(modes: PaneKeyModes) -> MuxPaneKeyModes {

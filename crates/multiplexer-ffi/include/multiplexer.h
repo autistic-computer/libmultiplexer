@@ -2130,6 +2130,16 @@ enum {
     MUX_CLIENT_OVERLAY_MESSAGE = 1 << 3
 };
 
+/* Control-mode %output state bits in mux_control_pane_output.flags. */
+enum {
+    MUX_CONTROL_PANE_SHOULD_WRITE = 1 << 0,
+    MUX_CONTROL_PANE_IN_SESSION = 1 << 1,
+    MUX_CONTROL_PANE_CLIENT_SUPPRESSED = 1 << 2,
+    MUX_CONTROL_PANE_OFF = 1 << 3,
+    MUX_CONTROL_PANE_PAUSED = 1 << 4,
+    MUX_CONTROL_PANE_HAS_PAUSE_AFTER = 1 << 5
+};
+
 /* Pane fact presence and status bits in mux_pane_facts.flags. */
 enum {
     MUX_PANE_FACT_FLAG_HAS_CURSOR_CHAR = 1 << 0,
@@ -2365,6 +2375,11 @@ typedef struct mux_client_details {
     int64_t activity_sec;
     int64_t activity_usec;
 } mux_client_details;
+
+typedef struct mux_control_pane_output {
+    uint32_t flags;
+    uint32_t pause_after_ms;
+} mux_control_pane_output;
 
 typedef struct mux_pane_facts {
     uint32_t pane_id;
@@ -4098,6 +4113,17 @@ MUX_ASSERT_FIELD_TYPE(client_details_created_sec_type, mux_client_details, creat
 MUX_ASSERT_FIELD_TYPE(client_details_activity_sec_type, mux_client_details, activity_sec, int64_t);
 MUX_ASSERT_FIELD_TYPE(client_details_activity_usec_type,
                       mux_client_details, activity_usec, int64_t);
+
+MUX_STATIC_ASSERT(control_pane_output_size, sizeof(mux_control_pane_output) == 8);
+MUX_ASSERT_ALIGN(control_pane_output_align, mux_control_pane_output, 4);
+MUX_STATIC_ASSERT(control_pane_output_flags_offset,
+                  offsetof(mux_control_pane_output, flags) == 0);
+MUX_STATIC_ASSERT(control_pane_output_pause_after_ms_offset,
+                  offsetof(mux_control_pane_output, pause_after_ms) == 4);
+MUX_ASSERT_FIELD_TYPE(control_pane_output_flags_type,
+                      mux_control_pane_output, flags, uint32_t);
+MUX_ASSERT_FIELD_TYPE(control_pane_output_pause_after_ms_type,
+                      mux_control_pane_output, pause_after_ms, uint32_t);
 
 MUX_STATIC_ASSERT(pane_facts_size, sizeof(mux_pane_facts) == 304);
 MUX_ASSERT_ALIGN(pane_facts_align, mux_pane_facts, 8);
@@ -5834,6 +5860,15 @@ int32_t mux_read_client_key_table(const mux_engine *engine, uint32_t client_id,
  */
 int32_t mux_read_client_message(const mux_engine *engine, uint32_t client_id,
                                 uint8_t *out, size_t cap, size_t *len);
+
+/*
+ * Reads control-mode %output state (flags and pause-after threshold) for
+ * client_id and pane_id into *out. Returns MUX_ABSENT if either id does not
+ * exist or client_id is not a control client.
+ */
+int32_t mux_read_control_pane_output(const mux_engine *engine,
+                                     uint32_t client_id, uint32_t pane_id,
+                                     mux_control_pane_output *out);
 
 /*
  * Reads all stored scalar pane facts, scrollbar state, start-command argument

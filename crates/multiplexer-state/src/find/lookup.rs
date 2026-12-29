@@ -324,21 +324,23 @@ fn session_with_window(
 }
 
 fn inside_pane(state: &State, client: &ClientRecord) -> Option<(WindowSlot, PaneSlot)> {
-    let mut best_tty: Option<(PaneId, WindowSlot, PaneSlot)> = None;
-    for (index, pane) in state.panes.iter_live() {
-        if !pane.flags.contains(PaneFlags::HAS_PTY) || pane.tty != client.tty {
-            continue;
+    if !client.tty.is_empty() {
+        let mut best_tty: Option<(PaneId, WindowSlot, PaneSlot)> = None;
+        for (index, pane) in state.panes.iter_live() {
+            if !pane.flags.contains(PaneFlags::HAS_PTY) || pane.tty != client.tty {
+                continue;
+            }
+            let better = match best_tty {
+                None => true,
+                Some((best_id, _, _)) => pane.id < best_id,
+            };
+            if better {
+                best_tty = Some((pane.id, pane.window, PaneSlot::from_index(index)));
+            }
         }
-        let better = match best_tty {
-            None => true,
-            Some((best_id, _, _)) => pane.id < best_id,
-        };
-        if better {
-            best_tty = Some((pane.id, pane.window, PaneSlot::from_index(index)));
+        if let Some((_, window_slot, pane_slot)) = best_tty {
+            return Some((window_slot, pane_slot));
         }
-    }
-    if let Some((_, window_slot, pane_slot)) = best_tty {
-        return Some((window_slot, pane_slot));
     }
     let tmux_pane = client.tmux_pane.as_deref()?;
     let pane_slot = pane_by_id_text(state, tmux_pane)?;

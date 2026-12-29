@@ -85,6 +85,7 @@ impl Engine {
         };
         let current = shared_current.get();
         self.log_fired_command(queue_client.carried(), event_key, now_ms, &command, output);
+        self.sync_connected_caller_environment(queue_client, &caller);
         let exec_client = self.resolve_exec_client(queue_client);
         let resolved = match self.resolve_execution(
             exec_client.connected(),
@@ -141,6 +142,18 @@ impl Engine {
         self.execute_settled_frame(now_ms, frame, handler, output);
     }
 
+    fn sync_connected_caller_environment(
+        &mut self,
+        queue_client: QueueClient,
+        caller: &OwnedCaller,
+    ) {
+        if let Some(cid) = queue_client.connected()
+            && !caller.environment.is_empty()
+        {
+            clients::update_client_environment(&mut self.stores, cid, &caller.environment);
+        }
+    }
+
     fn execute_settled_frame(
         &mut self,
         now_ms: u64,
@@ -148,11 +161,6 @@ impl Engine {
         handler: CommandHandler,
         output: &mut Output,
     ) {
-        if let Some(cid) = frame.client
-            && !frame.caller.environment.is_empty()
-        {
-            clients::update_client_environment(&mut self.stores, cid, &frame.caller.environment);
-        }
         let events_before = self.stores.state.events().len();
         let (result, effects) = self.run_with_frame(&frame, now_ms, output, handler);
         self.settle_command_result(now_ms, frame, result, effects, events_before, output);

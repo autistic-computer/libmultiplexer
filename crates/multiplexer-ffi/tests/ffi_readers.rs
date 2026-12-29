@@ -13,29 +13,29 @@ use multiplexer_engine::{
     StatusDrawBuffer, StyleScratch, SwitchViewBuffer, TerminalFeatures, TreeViewBuffer,
 };
 use multiplexer_ffi::{
-    MuxBytes, MuxClientConnect, MuxClientDetails, MuxClientView, MuxEngine, MuxHostInfo, MuxLimits,
-    MuxPaneClockSettings, MuxPaneColours, MuxPaneCopySettings, MuxPaneCursor, MuxPaneFact,
-    MuxPaneFacts, MuxPaneHistory, MuxPaneKeyModes, MuxPaneMode, MuxPaneOutput, MuxPaneProgressBar,
-    MuxPaneScrollRegion, MuxPromptView, MuxRequest, MuxSessionInfo, MuxStartup, MuxSwitchView,
-    MuxSwitchViewRow, MuxTreePreviewSlot, MuxTreeView, MuxTreeViewRow, MuxViewDisplayPaneEntry,
-    MuxViewDisplayPanes, MuxViewSpan, MuxViewStatusLine, mux_build_client_prompt_view,
-    mux_build_client_view, mux_build_pane_prompt_view, mux_build_pane_switch_view,
-    mux_build_pane_tree_view, mux_complete_executable_checked, mux_complete_started,
-    mux_engine_create_with_startup, mux_engine_free, mux_next_reply, mux_next_request,
-    mux_parse_key, mux_prompt_view_label, mux_prompt_view_rendered, mux_prompt_view_span_links,
-    mux_prompt_view_span_text, mux_prompt_view_spans, mux_prompt_view_text,
-    mux_read_client_details, mux_read_client_key_table, mux_read_client_message,
-    mux_read_client_name, mux_read_client_tty, mux_read_pane_clock_settings,
-    mux_read_pane_copy_bytes, mux_read_pane_copy_settings, mux_read_pane_fact_bytes,
-    mux_read_pane_facts, mux_read_pane_mode, mux_read_pane_tabs, mux_read_session_group,
-    mux_read_session_info, mux_read_session_name, mux_read_window_name, mux_submit_client_connect,
-    mux_submit_client_disconnect, mux_submit_client_focus, mux_submit_client_theme,
-    mux_submit_command, mux_submit_key, mux_submit_pane_fact, mux_switch_view_filter,
-    mux_switch_view_row_links, mux_switch_view_row_spans, mux_switch_view_row_text,
-    mux_switch_view_rows, mux_tree_view_filter, mux_tree_view_help_line_links,
-    mux_tree_view_help_line_spans, mux_tree_view_help_line_text, mux_tree_view_help_lines,
-    mux_tree_view_preview_line_links, mux_tree_view_preview_line_spans,
-    mux_tree_view_preview_line_text, mux_tree_view_preview_lines,
+    MuxBytes, MuxClientConnect, MuxClientDetails, MuxClientView, MuxControlPaneOutput, MuxEngine,
+    MuxHostInfo, MuxLimits, MuxPaneClockSettings, MuxPaneColours, MuxPaneCopySettings,
+    MuxPaneCursor, MuxPaneFact, MuxPaneFacts, MuxPaneHistory, MuxPaneKeyModes, MuxPaneMode,
+    MuxPaneOutput, MuxPaneProgressBar, MuxPaneScrollRegion, MuxPromptView, MuxRequest,
+    MuxSessionInfo, MuxStartup, MuxSwitchView, MuxSwitchViewRow, MuxTreePreviewSlot, MuxTreeView,
+    MuxTreeViewRow, MuxViewDisplayPaneEntry, MuxViewDisplayPanes, MuxViewSpan, MuxViewStatusLine,
+    mux_build_client_prompt_view, mux_build_client_view, mux_build_pane_prompt_view,
+    mux_build_pane_switch_view, mux_build_pane_tree_view, mux_complete_executable_checked,
+    mux_complete_started, mux_engine_create_with_startup, mux_engine_free, mux_next_reply,
+    mux_next_request, mux_parse_key, mux_prompt_view_label, mux_prompt_view_rendered,
+    mux_prompt_view_span_links, mux_prompt_view_span_text, mux_prompt_view_spans,
+    mux_prompt_view_text, mux_read_client_details, mux_read_client_key_table,
+    mux_read_client_message, mux_read_client_name, mux_read_client_tty,
+    mux_read_control_pane_output, mux_read_pane_clock_settings, mux_read_pane_copy_bytes,
+    mux_read_pane_copy_settings, mux_read_pane_fact_bytes, mux_read_pane_facts, mux_read_pane_mode,
+    mux_read_pane_tabs, mux_read_session_group, mux_read_session_info, mux_read_session_name,
+    mux_read_window_name, mux_submit_client_connect, mux_submit_client_disconnect,
+    mux_submit_client_focus, mux_submit_client_theme, mux_submit_command, mux_submit_key,
+    mux_submit_pane_fact, mux_switch_view_filter, mux_switch_view_row_links,
+    mux_switch_view_row_spans, mux_switch_view_row_text, mux_switch_view_rows,
+    mux_tree_view_filter, mux_tree_view_help_line_links, mux_tree_view_help_line_spans,
+    mux_tree_view_help_line_text, mux_tree_view_help_lines, mux_tree_view_preview_line_links,
+    mux_tree_view_preview_line_spans, mux_tree_view_preview_line_text, mux_tree_view_preview_lines,
     mux_tree_view_preview_slot_label_links, mux_tree_view_preview_slot_label_spans,
     mux_tree_view_preview_slot_label_text, mux_tree_view_preview_slots,
     mux_tree_view_preview_title, mux_tree_view_row_links, mux_tree_view_row_spans,
@@ -58,8 +58,15 @@ const MUX_BAD_ARGUMENT: i32 = -1;
 const MUX_TOO_SMALL: i32 = -4;
 
 const MUX_CLIENT_TERMINAL: u32 = 1;
+const MUX_CLIENT_CONTROL: u32 = 2;
 const MUX_CLIENT_PEER_SERVER_OWNER: u32 = 1;
 const MUX_CLIENT_THEME_DARK: u32 = 2;
+const MUX_CONTROL_PANE_SHOULD_WRITE: u32 = 1 << 0;
+const MUX_CONTROL_PANE_IN_SESSION: u32 = 1 << 1;
+const MUX_CONTROL_PANE_CLIENT_SUPPRESSED: u32 = 1 << 2;
+const MUX_CONTROL_PANE_OFF: u32 = 1 << 3;
+const MUX_CONTROL_PANE_PAUSED: u32 = 1 << 4;
+const MUX_CONTROL_PANE_HAS_PAUSE_AFTER: u32 = 1 << 5;
 const MUX_TERM_FEATURE_UTF8: u32 = 1 << 0;
 const MUX_TERM_FEATURE_HYPERLINKS: u32 = 1 << 5;
 const MUX_REQUEST_START_PANE: u32 = 1;
@@ -467,6 +474,51 @@ impl DualRig {
             width: w,
             height: h,
             features: MUX_TERM_FEATURE_UTF8 | MUX_TERM_FEATURE_HYPERLINKS,
+            peer_kind: MUX_CLIENT_PEER_SERVER_OWNER,
+            peer_uid: 0,
+            has_peer_gid: 0,
+            peer_gid: 0,
+            has_peer_user: 0,
+            pad: 0,
+        };
+        // SAFETY: `self.c` is live and `spec` is initialized.
+        assert_eq!(
+            unsafe { mux_submit_client_connect(self.c, self.now_ms, &raw const spec) },
+            MUX_OK
+        );
+        self.drain();
+    }
+
+    fn connect_control(&mut self, name: &[u8], tty: &[u8], session: u32, w: u32, h: u32) {
+        self.now_ms += 10;
+        let feats = TerminalFeatures::UTF8;
+        self.rust.submit(
+            self.now_ms,
+            Input::ClientConnected {
+                name,
+                tty,
+                kind: ClientKind::Control,
+                session: Some(SessionId::new(session)),
+                width: w,
+                height: h,
+                features: feats,
+                peer: ClientPeer::ServerOwner,
+            },
+            &mut self.rust_out,
+        );
+        let spec = MuxClientConnect {
+            name: mux_bytes(name),
+            tty: mux_bytes(tty),
+            peer_user: MuxBytes {
+                data: ptr::null(),
+                len: 0,
+            },
+            kind: MUX_CLIENT_CONTROL,
+            has_session: 1,
+            session_id: session,
+            width: w,
+            height: h,
+            features: MUX_TERM_FEATURE_UTF8,
             peer_kind: MUX_CLIENT_PEER_SERVER_OWNER,
             peer_uid: 0,
             has_peer_gid: 0,
@@ -1441,6 +1493,122 @@ fn parity_read_client_message() {
         unsafe { mux_read_client_message(rig.c, 0, o, c, l) }
     });
     assert_eq!(got, rm);
+}
+
+#[test]
+fn parity_read_control_pane_output() {
+    let mut rig = DualRig::new();
+    rig.setup_basic();
+    rig.cmd(
+        None,
+        &[b"new-session", b"-d", b"-s", b"other", b"-n", b"o0"],
+    );
+    rig.connect_control(b"ctrl1", b"/dev/pts/1", 0, 80, 24);
+
+    let assert_parity = |rig: &DualRig, cid: u32, pid: u32| {
+        let rust = rig
+            .rust
+            .control_pane_output(ClientId::new(cid), PaneId::new(pid));
+        let mut out = MuxControlPaneOutput::default();
+        // SAFETY: `rig.c` is live and `out` is writable and disjoint.
+        let rc = unsafe { mux_read_control_pane_output(rig.c, cid, pid, &raw mut out) };
+        match rust {
+            None => assert_eq!(rc, MUX_ABSENT),
+            Some(state) => {
+                assert_eq!(rc, MUX_OK);
+                let mut expected_flags = 0u32;
+                if state.should_write() {
+                    expected_flags |= MUX_CONTROL_PANE_SHOULD_WRITE;
+                }
+                if state.in_session {
+                    expected_flags |= MUX_CONTROL_PANE_IN_SESSION;
+                }
+                if state.client_suppressed {
+                    expected_flags |= MUX_CONTROL_PANE_CLIENT_SUPPRESSED;
+                }
+                if state.off {
+                    expected_flags |= MUX_CONTROL_PANE_OFF;
+                }
+                if state.paused {
+                    expected_flags |= MUX_CONTROL_PANE_PAUSED;
+                }
+                let expected_pause = match state.pause_after_ms {
+                    Some(ms) => {
+                        expected_flags |= MUX_CONTROL_PANE_HAS_PAUSE_AFTER;
+                        ms
+                    }
+                    None => 0,
+                };
+                assert_eq!(out.flags, expected_flags);
+                assert_eq!(out.pause_after_ms, expected_pause);
+            }
+        }
+    };
+
+    assert_parity(&rig, 0, 0);
+    assert_parity(&rig, 1, 0);
+    assert_parity(&rig, 1, 1);
+
+    rig.cmd(
+        None,
+        &[b"refresh-client", b"-t", b"ctrl1", b"-A", b"%0:off"],
+    );
+    assert_parity(&rig, 1, 0);
+    rig.cmd(
+        None,
+        &[b"refresh-client", b"-t", b"ctrl1", b"-A", b"%0:pause"],
+    );
+    assert_parity(&rig, 1, 0);
+    rig.cmd(None, &[b"refresh-client", b"-t", b"ctrl1", b"-A", b"%0:on"]);
+    assert_parity(&rig, 1, 0);
+    rig.cmd(
+        None,
+        &[b"refresh-client", b"-t", b"ctrl1", b"-A", b"%0:continue"],
+    );
+    assert_parity(&rig, 1, 0);
+    rig.cmd(
+        None,
+        &[b"refresh-client", b"-t", b"ctrl1", b"-f", b"no-output"],
+    );
+    assert_parity(&rig, 1, 0);
+    rig.cmd(
+        None,
+        &[
+            b"refresh-client",
+            b"-t",
+            b"ctrl1",
+            b"-f",
+            b"!no-output,pause-after=5",
+        ],
+    );
+    assert_parity(&rig, 1, 0);
+}
+
+#[test]
+fn misuse_read_control_pane_output() {
+    let mut rig = DualRig::new();
+    rig.setup_basic();
+    rig.connect_control(b"ctrl1", b"/dev/pts/1", 0, 80, 24);
+    check_out_misuse(rig.c, |e, o| {
+        // SAFETY: testing FFI error paths.
+        unsafe { mux_read_control_pane_output(e, 1, 0, o) }
+    });
+    let mut out = MuxControlPaneOutput::default();
+    // SAFETY: terminal client returns MUX_ABSENT.
+    assert_eq!(
+        unsafe { mux_read_control_pane_output(rig.c, 0, 0, &raw mut out) },
+        MUX_ABSENT
+    );
+    // SAFETY: unknown client returns MUX_ABSENT.
+    assert_eq!(
+        unsafe { mux_read_control_pane_output(rig.c, 99, 0, &raw mut out) },
+        MUX_ABSENT
+    );
+    // SAFETY: unknown pane returns MUX_ABSENT.
+    assert_eq!(
+        unsafe { mux_read_control_pane_output(rig.c, 1, 99, &raw mut out) },
+        MUX_ABSENT
+    );
 }
 
 #[test]

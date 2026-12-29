@@ -27,8 +27,8 @@ use crate::{
         PENDING_REQUESTS_QUEUE_MAX, SliceOut,
     },
     mode_abi::{
-        self, MuxClientDetails, MuxPaneClockSettings, MuxPaneCopySettings, MuxPaneFacts,
-        MuxPaneMode, MuxPromptView, MuxSessionInfo, MuxSwitchView, MuxSwitchViewRow,
+        self, MuxClientDetails, MuxControlPaneOutput, MuxPaneClockSettings, MuxPaneCopySettings,
+        MuxPaneFacts, MuxPaneMode, MuxPromptView, MuxSessionInfo, MuxSwitchView, MuxSwitchViewRow,
         MuxTreePreviewSlot, MuxTreeView, MuxTreeViewRow, PaneCopyBytesField,
     },
     raw::FactAnswerScratch,
@@ -1385,6 +1385,22 @@ impl MuxEngine {
             &details, key_table, message,
         )?);
         Ok(Outcome::Done)
+    }
+
+    pub(crate) fn read_control_pane_output(
+        &self,
+        client_id: u32,
+        pane_id: u32,
+        out: &mut MaybeUninit<MuxControlPaneOutput>,
+    ) -> Outcome {
+        let Some(state) = self
+            .engine
+            .control_pane_output(ClientId::new(client_id), PaneId::new(pane_id))
+        else {
+            return Outcome::Absent;
+        };
+        out.write(mode_abi::encode_control_pane_output(state));
+        Outcome::Done
     }
 
     pub(crate) fn read_client_name(

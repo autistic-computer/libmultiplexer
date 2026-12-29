@@ -45,6 +45,13 @@ impl Engine {
                 {
                     self.stores.mark_status_window(window);
                 }
+                if let PaneFact::Tty(tty) = fact {
+                    if tty.len() <= multiplexer_state::NAME_BYTES_MAX {
+                        drop(self.stores.state.set_pane_tty(pane, tty));
+                    } else {
+                        drop(self.stores.state.clear_pane_tty(pane));
+                    }
+                }
                 output.push_reply(Reply {
                     command: None,
                     kind: ReplyKind::Ok { lines: Vec::new() },

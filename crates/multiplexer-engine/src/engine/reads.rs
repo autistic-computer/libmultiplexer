@@ -3,7 +3,7 @@ use multiplexer_state::{ClientId, PaneId, SessionId, State, WindowId, buffers, e
 
 use crate::{
     alerts::{self, AlertsState},
-    clients::{self, ClientFlags, ClientPanState},
+    clients::{self, ClientFlags, ClientPanState, ControlPaneOutput},
     context::QueueKey,
     deadline::{DeadlineTag, FORMAT_CYCLE_PERIOD_MS},
     expand::ExpandError,
@@ -338,6 +338,15 @@ impl Engine {
     /// exist.
     pub fn client_pan_state(&self, client: ClientId) -> Option<ClientPanState> {
         self.stores.client_store.pan_state(client)
+    }
+
+    /// Returns control-mode `%output` state for `client` and `pane`, or `None`
+    /// if either does not exist or `client` is not a control client.
+    ///
+    /// Hosts encoding raw PTY bytes with `multiplexer-control` read this before
+    /// emitting `%output` or `%extended-output` lines.
+    pub fn control_pane_output(&self, client: ClientId, pane: PaneId) -> Option<ControlPaneOutput> {
+        clients::control_pane_output(&self.stores, client, pane)
     }
 
     /// Returns a snapshot of the open menu on `window`, if any.

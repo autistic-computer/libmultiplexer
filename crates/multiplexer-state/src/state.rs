@@ -688,7 +688,7 @@ pub struct ClientSnapshot<'a> {
     pub tty: &'a [u8],
     pub session: Option<SessionId>,
     pub activity: ActivityStamp,
-    /// Value of the client's `TMUX_PANE` variable when loaded via snapshot.
+    /// Value of the client's `TMUX_PANE` variable, when set.
     pub tmux_pane: Option<&'a [u8]>,
 }
 
@@ -2335,6 +2335,30 @@ impl State {
             old_session: old_session_id,
             new_session: session,
         });
+        Ok(())
+    }
+
+    /// Sets or clears `id`'s `TMUX_PANE` value, used when resolving defaults
+    /// for an unattached client.
+    ///
+    /// Queues no event.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StateError::ClientNotFound`] if `id` does not exist, or
+    /// [`StateError::NameTooLong`] if `tmux_pane` exceeds [`NAME_BYTES_MAX`].
+    pub fn set_client_tmux_pane(
+        &mut self,
+        id: ClientId,
+        tmux_pane: Option<&[u8]>,
+    ) -> Result<(), StateError> {
+        if let Some(value) = tmux_pane {
+            validate_name_len("client tmux_pane", value)?;
+        }
+        let client_slot = self
+            .find_client_slot_by_id(id)
+            .ok_or(StateError::ClientNotFound { id })?;
+        self.client_record_mut(client_slot).tmux_pane = tmux_pane.map(<[u8]>::to_vec);
         Ok(())
     }
 

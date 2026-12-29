@@ -240,6 +240,7 @@
 //! # assert_send_sync::<multiplexer_engine::Request>();
 //! # assert_send_sync::<multiplexer_engine::Reply>();
 //! # assert_send_sync::<CompletionOutcome<'_>>();
+//! # assert_send_sync::<multiplexer_engine::ControlPaneOutput>();
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -307,7 +308,8 @@ pub use alerts::{
     ALERT_PRESENTATIONS_MAX, AlertFlags, AlertPresentation, AlertsState, ClientAlertMessage,
 };
 pub use clients::{
-    CONTROL_SUBSCRIPTIONS_MAX, ClientFlags, ClientPanState, MESSAGE_LOG_MAX, MessageLogEntry,
+    CONTROL_SUBSCRIPTIONS_MAX, ClientFlags, ClientPanState, ControlPaneOutput, MESSAGE_LOG_MAX,
+    MessageLogEntry,
 };
 pub use commands::queue_commands::{
     DIFF_JOB_OUTPUT_TRUNCATED, JOB_OUTPUT_BYTES_MAX, JOB_OUTPUT_LINES_MAX,

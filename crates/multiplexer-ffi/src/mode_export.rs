@@ -9,9 +9,9 @@ use crate::{
     abi::{ByteOut, MuxPaneFactAnswer, SliceOut},
     handle::MuxEngine,
     mode_abi::{
-        MuxClientDetails, MuxPaneClockSettings, MuxPaneCopySettings, MuxPaneFacts, MuxPaneMode,
-        MuxPromptView, MuxSessionInfo, MuxSwitchView, MuxSwitchViewRow, MuxTreePreviewSlot,
-        MuxTreeView, MuxTreeViewRow,
+        MuxClientDetails, MuxControlPaneOutput, MuxPaneClockSettings, MuxPaneCopySettings,
+        MuxPaneFacts, MuxPaneMode, MuxPromptView, MuxSessionInfo, MuxSwitchView, MuxSwitchViewRow,
+        MuxTreePreviewSlot, MuxTreeView, MuxTreeViewRow,
     },
     raw,
     status::{Code, Failure, Outcome},
@@ -326,6 +326,28 @@ pub unsafe extern "C" fn mux_read_client_message(
     unsafe {
         read_bytes(engine, out, cap, len, |e, i| {
             e.read_client_message(client_id, i)
+        })
+    }
+}
+
+/// Read control-mode `%output` state for `client_id` and `pane_id` into `out`.
+///
+/// # Safety
+///
+/// `engine` must be null or a live handle with no concurrent call. `out` must
+/// point to one live, aligned, writable `mux_control_pane_output` disjoint
+/// from `engine`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mux_read_control_pane_output(
+    engine: *const MuxEngine,
+    client_id: u32,
+    pane_id: u32,
+    out: *mut MuxControlPaneOutput,
+) -> i32 {
+    // SAFETY: caller meets the pointer and borrowing rules documented above.
+    unsafe {
+        read_out(engine, out, |e, o| {
+            Ok(e.read_control_pane_output(client_id, pane_id, o))
         })
     }
 }

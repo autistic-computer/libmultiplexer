@@ -3658,6 +3658,27 @@ impl State {
         Ok(())
     }
 
+    /// Sets `pane`'s tty path, for matching inside-pane and nested clients.
+    ///
+    /// Queues no event.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StateError::PaneNotFound`] if `pane` does not exist, or
+    /// [`StateError::NameTooLong`] if `tty` exceeds [`NAME_BYTES_MAX`].
+    ///
+    /// [`NAME_BYTES_MAX`]: crate::NAME_BYTES_MAX
+    pub fn set_pane_tty(&mut self, pane: PaneId, tty: &[u8]) -> Result<(), StateError> {
+        crate::state::validate_name_len("pane tty", tty)?;
+        let slot = self
+            .find_pane_slot_by_id(pane)
+            .ok_or(StateError::PaneNotFound { id: pane })?;
+        let record_tty = &mut self.pane_record_mut(slot).tty;
+        record_tty.clear();
+        record_tty.extend_from_slice(tty);
+        Ok(())
+    }
+
     /// Clears `pane`'s tty name, for a pane left with no process.
     ///
     /// Queues no event.

@@ -13,7 +13,7 @@ decides what tmux would do. The [modules](modules.md) page says which module han
 | Drawing | nothing: the host reads `view` (including menu and popup overlays) and draws |
 | Sockets and clients | the host tells the library when a client attaches, resizes or leaves, carries out detach, suspend, lock or end requests, and answers terminal or job summaries (`QueryTerminals`, `QueryJobs`) |
 | Access control | the host supplies the server owner's uid and user in `HostInfo` and each connecting client's required `ClientPeer` (`ServerOwner`, `Credentials { uid, gid, user }` or `Unknown`). It answers account lookups (`LookupAccount`) and batch id-to-name lookups (`LookupAccountNames`) |
-| The caller's working directory and environment | passed with each command a client sends. A command line's `TMUX_PANE` picks the session its targets default to |
+| The caller's working directory and environment | passed with each command a client sends. A command line's `TMUX_PANE`, or an unattached client's tty (matched against pushed `PaneFact::Tty`) or `TMUX_PANE`, picks the session its targets default to |
 | Home directories, and whether a shell path can be run | caller home passed on commands, and `CheckExecutable` answered with `ExecutableChecked` where tmux calls `access(path, X_OK)` |
 | Shell jobs | a request to run a job (`RunJob`, with `JobOutputMode::OnExit` or `JobOutputMode::Stream`), streaming `Input::JobOutput` chunks while running, `CancelJob` to stop a running job, and `JobFinished` or `Failed` completion, used for `run-shell`, `if-shell` and `#(...)` format jobs |
 | Files | requests to read, write, glob, create a temporary file (`CreateTempFile`) or remove a file (`RemoveFile`), answered by completion events where needed |
@@ -429,12 +429,14 @@ returning.
 
 ### Mode and direct readers
 
-`Engine::session_details`, `Engine::window_name`, `Engine::client_details`, `Engine::pane_meta`,
+`Engine::session_details`, `Engine::window_name`, `Engine::client_details`,
+`Engine::control_pane_output`, `Engine::pane_meta`,
 `Engine::pane_mode_info`, `Engine::pane_clock_settings`, `Engine::pane_copy_view`,
 `Engine::build_client_prompt_view`, `Engine::build_pane_prompt_view`,
 `Engine::build_pane_tree_view`, `Engine::build_pane_tree_view_with_facts`,
 `Engine::build_pane_tree_view_with_output`, `Engine::build_pane_tree_view_with_output_and_facts`
-and `Engine::build_pane_switch_view` give the host everything it needs to draw:
+and `Engine::build_pane_switch_view` give the host everything it needs to draw and to decide
+control-mode `%output`:
 
 - choosers: styled rows, preview slots or info, buffer and customize preview lines, filter and
   search state, help popup lines, and the editor waiting box with its rectangle, text position,
@@ -442,7 +444,12 @@ and `Engine::build_pane_switch_view` give the host everything it needs to draw:
 - switch-mode matches;
 - client and pane prompts;
 - clock mode;
-- copy or view mode settings.
+- copy or view mode settings;
+- control-mode `%output` state per client and pane: whether the pane's window is in the client's
+  session, whether output is suppressed client-wide (`no-output`, suspended, detaching, dead, or
+  exiting) or per pane (`refresh-client -A` `off`/`on`/`pause`/`continue`), and the `pause-after`
+  threshold in milliseconds (selecting `%extended-output` vs `%output`). The engine emits `%pause`
+  and `%continue` lines on `refresh-client -A` through `ClientBytes`.
 
 The pane tree view's with-facts and with-output forms follow the client view's rules:
 
@@ -909,8 +916,9 @@ views, mode views, direct state readers, and format expansion.
     `mux_read_client_info`, `mux_read_session_info`, `mux_read_session_name`,
     `mux_read_session_group`, `mux_read_window_name`, `mux_read_client_details` (including
     `activity_usec`), `mux_read_client_name`, `mux_read_client_tty`, `mux_read_client_key_table`,
-    `mux_read_client_message`, `mux_read_pane_facts` (including auto-scrollbar visibility, hover,
-    slider position/height, and start command count), `mux_read_pane_fact_bytes`,
+    `mux_read_client_message`, `mux_read_control_pane_output`, `mux_read_pane_facts` (including
+    auto-scrollbar visibility, hover, slider position/height, and start command count),
+    `mux_read_pane_fact_bytes`,
     `mux_read_pane_start_command`, `mux_read_pane_tabs`, `mux_read_output_counters`, and
     `mux_read_request_headroom` read object ids, geometry, metadata, names, stored pane facts,
     drop counters, and request headroom without expanding a format. In `mux_request_headroom`,

@@ -133,9 +133,9 @@ pub use layout_abi::{MuxLayoutPane, MuxLayoutPresetOptions, MuxLayoutSize, MuxLa
 pub use layout_export::*;
 pub use layout_handle::MuxLayout;
 pub use mode_abi::{
-    MuxClientDetails, MuxPaneClockSettings, MuxPaneCopySettings, MuxPaneFacts, MuxPaneMode,
-    MuxPromptView, MuxSessionInfo, MuxSwitchView, MuxSwitchViewRow, MuxTreePreviewSlot,
-    MuxTreeView, MuxTreeViewRow,
+    MuxClientDetails, MuxControlPaneOutput, MuxPaneClockSettings, MuxPaneCopySettings,
+    MuxPaneFacts, MuxPaneMode, MuxPromptView, MuxSessionInfo, MuxSwitchView, MuxSwitchViewRow,
+    MuxTreePreviewSlot, MuxTreeView, MuxTreeViewRow,
 };
 pub use mode_export::*;
 pub use view_abi::{

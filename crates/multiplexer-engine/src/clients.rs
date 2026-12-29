@@ -131,6 +131,8 @@ impl ClientFlags {
         Self(Self::DEAD.0 | Self::SUSPENDED.0 | Self::DETACHING.0);
     pub(crate) const NOSIZE_FLAGS: Self =
         Self(Self::DEAD.0 | Self::SUSPENDED.0 | Self::DETACHING.0);
+    pub(crate) const CONTROL_IGNORE_FLAGS: Self =
+        Self(Self::CONTROL_NOOUTPUT.0 | Self::UNATTACHED_FLAGS.0);
 
     pub const fn bits(self) -> u32 {
         self.0
@@ -168,6 +170,40 @@ pub(crate) struct ClientPaneState {
     pub(crate) pane: PaneId,
     pub(crate) off: bool,
     pub(crate) paused: bool,
+}
+
+/// Control-mode `%output` state for one control client and one pane.
+///
+/// Returned by [`Engine::control_pane_output`]. Mirrors tmux's
+/// `control_write_output` checks so a host encoding PTY bytes with
+/// `multiplexer-control` knows whether to emit `%output` or `%extended-output`
+/// lines for a pane.
+///
+/// [`Engine::control_pane_output`]: crate::Engine::control_pane_output
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ControlPaneOutput {
+    /// Whether the pane's window is linked in the client's attached session.
+    pub in_session: bool,
+    /// Whether client-wide output is suppressed (`no-output`, suspended,
+    /// detaching, dead, or exiting).
+    pub client_suppressed: bool,
+    /// Whether per-pane output was turned off by `refresh-client -A %N:off`.
+    pub off: bool,
+    /// Whether per-pane output is paused by `refresh-client -A %N:pause`.
+    pub paused: bool,
+    /// Configured `pause-after` threshold in milliseconds when the client has
+    /// the `pause-after` flag set (`%extended-output`), or `None` for plain
+    /// `%output` lines.
+    pub pause_after_ms: Option<u32>,
+}
+
+impl ControlPaneOutput {
+    /// Returns `true` when the host should encode and write `%output` (or
+    /// `%extended-output` when [`Self::pause_after_ms`] is `Some`) for this
+    /// client and pane.
+    pub const fn should_write(self) -> bool {
+        self.in_session && !self.client_suppressed && !self.off && !self.paused
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -388,8 +424,16 @@ impl ClientState {
         self.window_sizes.retain(|&(wid, _, _)| wid != window);
     }
 
+    pub(crate) fn pane_state(&self, pane: PaneId) -> Option<&ClientPaneState> {
+        self.pane_states.iter().find(|entry| entry.pane == pane)
+    }
+
     pub(crate) fn pane_state_mut(&mut self, pane: PaneId) -> Option<&mut ClientPaneState> {
         self.pane_states.iter_mut().find(|entry| entry.pane == pane)
+    }
+
+    pub(crate) fn remove_pane_state(&mut self, pane: PaneId) {
+        self.pane_states.retain(|entry| entry.pane != pane);
     }
 
     pub(crate) fn ensure_pane_state(
@@ -1286,6 +1330,38 @@ fn receives_control_notifications(stores: &Stores, client: ClientId) -> bool {
     })
 }
 
+pub(crate) fn control_pane_output(
+    stores: &Stores,
+    client: ClientId,
+    pane: PaneId,
+) -> Option<ControlPaneOutput> {
+    let client_snap = stores.state.client(client)?;
+    let pane_snap = stores.state.pane(pane)?;
+    let cs = stores.client_store.get(client)?;
+    if !cs.flags.contains(ClientFlags::CONTROL) {
+        return None;
+    }
+    let in_session = client_snap
+        .session
+        .is_some_and(|sid| stores.state.session_has_window(sid, pane_snap.window));
+    let client_suppressed =
+        cs.flags.intersects(ClientFlags::CONTROL_IGNORE_FLAGS) || cs.exit.is_some();
+    let (off, paused) = cs
+        .pane_state(pane)
+        .map_or((false, false), |entry| (entry.off, entry.paused));
+    let pause_after_ms = cs
+        .flags
+        .contains(ClientFlags::CONTROL_PAUSEAFTER)
+        .then_some(cs.pause_age_ms);
+    Some(ControlPaneOutput {
+        in_session,
+        client_suppressed,
+        off,
+        paused,
+        pause_after_ms,
+    })
+}
+
 pub(crate) fn update_client_environment(
     stores: &mut Stores,
     client: ClientId,
@@ -1296,9 +1372,15 @@ pub(crate) fn update_client_environment(
     };
     let cap = environment::VARIABLES_MAX as usize;
     cs.environment.clear();
+    let mut tmux_pane = None;
     for (name, value) in env.iter().take(cap) {
+        if name.as_slice() == b"TMUX_PANE" {
+            tmux_pane = Some(value.as_slice());
+        }
         cs.environment.push((name.clone(), value.clone()));
     }
+    let bounded = tmux_pane.filter(|value| value.len() <= multiplexer_state::NAME_BYTES_MAX);
+    drop(stores.state.set_client_tmux_pane(client, bounded));
 }
 
 pub(crate) fn set_client_theme(stores: &mut Stores, client: ClientId, theme: ClientTheme) -> bool {
